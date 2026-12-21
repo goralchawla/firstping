@@ -93,8 +93,8 @@ export function Filters({ query, view, companies, locations, stages }: {
     <div className="filter-row">
       {view === "applications" && filter("stage", "All stages", stages)}
       {filter("location", "Location", locations, <MapPin size={17} />)}
-      {filter("type", "Job type", ["Internship", "Full-time", "Part-time", "Contract"])}
-      {filter("mode", "Work mode", ["Remote", "Hybrid", "On-site"])}
+      {filter("type", "Job type", { Internship: "Internship", "Full-time": "Full-time", "Part-time": "Part-time", Contract: "Contract", unknown: "Type unlisted" })}
+      {filter("mode", "Work mode", { Remote: "Remote", Hybrid: "Hybrid", "On-site": "On-site", unknown: "Mode unlisted" })}
       {filter("company", "Company", companies)}
       {view !== "applications" && filter("days", "Date posted", {1: "Past 24 hours", 7: "Past week", 30: "Past month"})}
       {active && <button type="button" className="reset" onClick={() => {

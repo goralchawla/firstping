@@ -109,3 +109,11 @@ test("search and location filters compose, preserve pagination and exclude unkno
   assert.equal(read("q=unrelated").details, undefined);
   assert.equal(read("location=Pun").total, 0);
 });
+
+test("old job links never switch the application target, and unlisted fields can be inspected", t => {
+  const { db, read, id } = setup(t);
+  recordSync(db, employer, { jobs: [{ ...job, externalId: "new", mode: null, type: null }] });
+  assert.equal(read("job=" + id).details, undefined);
+  assert.equal(read("mode=unknown&type=unknown").total, 1);
+  assert.equal(read("mode=Remote").total, 0);
+});

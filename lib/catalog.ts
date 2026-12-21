@@ -49,7 +49,9 @@ export function catalog(db: DatabaseSync, owner: string, params: URLSearchParams
     values.push(get("location"));
   }
   for (const [key, column] of Object.entries({type: "j.type", mode: "j.mode", company: "s.company", stage: "a.stage"})) {
-    if (get(key)) {
+    if (get(key) === "unknown" && (key === "type" || key === "mode")) {
+      filters.push(column + " IS NULL");
+    } else if (get(key)) {
       filters.push(column + "=?");
       values.push(get(key));
     }
@@ -67,6 +69,8 @@ export function catalog(db: DatabaseSync, owner: string, params: URLSearchParams
     WHERE ${filters.join(" AND ")}`;
   // The default is a title-based ordering, never an assertion of eligibility.
   const byLevel = `CASE WHEN j.type='Internship' THEN 0
+    WHEN lower(j.title) LIKE '%manager%' OR lower(j.title) LIKE '%senior%'
+      OR lower(j.title) LIKE '%director%' OR lower(j.title) LIKE '%principal%' THEN 3
     WHEN lower(j.title) LIKE '%junior %' OR lower(j.title) LIKE '%new grad%'
       OR lower(j.title) LIKE '%entry level%' OR lower(j.title) LIKE '%trainee%'
       OR lower(j.title) LIKE '%engineer i' OR lower(j.title) LIKE '%sde i'
@@ -94,7 +98,7 @@ export function catalog(db: DatabaseSync, owner: string, params: URLSearchParams
   `).all(...values, pageSize, (page - 1) * pageSize) as Job[];
 
   const selected = jobs.find(j => j.id === id);
-  const job = selected ?? jobs[0];
+  const job = get("job") ? selected : jobs[0];
   const details = job && {
     ...job, ...db.prepare("SELECT description, url FROM jobs WHERE id=?").get(job.id),
   } as Details | undefined;

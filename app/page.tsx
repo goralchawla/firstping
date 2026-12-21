@@ -172,7 +172,11 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
           sync={view === "watchlist" ? undefined : sync}/>}
       </div>
       <Filters key={view} query={query} view={view} companies={companies.map(c => c.company)} locations={locations} stages={stages}/>
-      {details ? <div className="results">
+      {!details && params.has("job") ? <div className="empty">
+        <h2>This job is no longer in these results</h2>
+        <p>The listing may have closed or your filters may have changed.</p>
+        <Link className="button" href={href()}>Back to results</Link>
+      </div> : details ? <div className="results">
         <section className="list" aria-label="Job results">
           <div className="results-heading">
             <h2 aria-live="polite">{total.toLocaleString("en-IN")} {total === 1 ? "job" : "jobs"}</h2>
