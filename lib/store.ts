@@ -1,0 +1,105 @@
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import type { Listing, Source } from "./feeds.ts";
+
+export function openDatabase(file = process.env.FIRSTPING_DB ?? "data/firstping.sqlite") {
+  mkdirSync(dirname(file), { recursive: true });
+  const db = new DatabaseSync(file);
+  db.exec(`
+    PRAGMA busy_timeout = 5000;
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+    CREATE TABLE IF NOT EXISTS sources (
+      id TEXT PRIMARY KEY,
+      company TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      board TEXT NOT NULL,
+      checkedAt TEXT NOT NULL,
+      lastSuccess TEXT,
+      error TEXT,
+      UNIQUE (provider, board)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS jobs (
+      id INTEGER PRIMARY KEY,
+      source TEXT NOT NULL REFERENCES sources(id),
+      externalId TEXT NOT NULL,
+      title TEXT NOT NULL,
+      location TEXT NOT NULL,
+      mode TEXT,
+      type TEXT,
+      publishedAt TEXT,
+      url TEXT NOT NULL,
+      description TEXT NOT NULL,
+      firstSeen TEXT NOT NULL,
+      lastSeen TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1,
+      UNIQUE (source, externalId)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS bookmarks (
+      owner TEXT NOT NULL,
+      job INTEGER NOT NULL REFERENCES jobs(id),
+      savedAt TEXT NOT NULL,
+      PRIMARY KEY (owner, job)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS follows (
+      owner TEXT NOT NULL,
+      source TEXT NOT NULL REFERENCES sources(id),
+      PRIMARY KEY (owner, source)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS applications (
+      owner TEXT NOT NULL,
+      job INTEGER NOT NULL REFERENCES jobs(id),
+      stage TEXT NOT NULL CHECK (stage IN ('Applied','Interview','Offer','Rejected','Withdrawn')),
+      updatedAt TEXT NOT NULL,
+      PRIMARY KEY (owner, job)
+    ) STRICT;
+  `);
+  return db;
+}
+
+let connection: DatabaseSync;
+export function database() {
+  return connection ??= openDatabase();
+}
+
+export type Employer = Source & { id: string; company: string };
+
+export function recordSync(
+  db: DatabaseSync, source: Employer,
+  result: { jobs: Listing[] } | { error: string }, checkedAt = new Date().toISOString(),
+) {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const { id, company, provider, board } = source;
+    db.prepare(`
+      INSERT INTO sources (id, company, provider, board, checkedAt, lastSuccess, error)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET company=excluded.company, checkedAt=excluded.checkedAt,
+        lastSuccess=COALESCE(excluded.lastSuccess, lastSuccess), error=excluded.error
+    `).run(id, company, provider, board, checkedAt,
+      "jobs" in result ? checkedAt : null, "error" in result ? result.error : null);
+
+    // Reconcile a complete snapshot atomically. A failure only updates source health.
+    if ("jobs" in result) {
+      db.prepare("UPDATE jobs SET active=0 WHERE source=? AND active=1").run(id);
+      const put = db.prepare(`
+        INSERT INTO jobs (source, externalId, title, location, mode, type, publishedAt,
+                          url, description, firstSeen, lastSeen)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(source, externalId) DO UPDATE SET
+          title=excluded.title, location=excluded.location, mode=excluded.mode,
+          type=excluded.type, publishedAt=excluded.publishedAt, url=excluded.url,
+          description=excluded.description, lastSeen=excluded.lastSeen, active=1
+      `);
+      for (const job of result.jobs) {
+        put.run(id, job.externalId, job.title, job.location, job.mode, job.type,
+          job.publishedAt, job.url, job.description, checkedAt, checkedAt);
+      }
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
