@@ -1,6 +1,6 @@
 # FirstPing build brief
 
-Updated 21 December 2026. The founder’s development request supersedes the earlier instruction to defer implementation. Work in tested increments, use the PRD as the reference, keep the UI restrained, and commit only after a useful step works with a real database.
+Updated 22 December 2026. The founder’s development request supersedes the earlier instruction to defer implementation. Work in tested increments, use the PRD as the reference, keep the UI restrained, and commit only after a useful step works with a real database.
 
 ## Goal and evidence
 
@@ -36,10 +36,38 @@ An opaque HTTP-only cookie identifies a browser guest. SQLite stores only a hash
 
 All 10 tests, TypeScript checks and the production build passed. End-to-end Chrome checks ran against the local production build. The controlled pilot is still pending.
 
-## Limitations and next milestones
+## Milestone 1 handoff, superseded by milestone 2 below
 
 1. **Identity and relevance** — implement verified sign-up, sign-out, account deletion and editable job preferences. Allow onboarding without a CV. Test authorization with two accounts. Add transparent eligibility checks and match reasons. Current early-career ordering uses title and job-type signals only. A city list can miss roles and some sources omit job type, work mode or publication date. A published listing may be old or already filled.
 2. **Timely alerts** — choose worker hosting and a verified sender. Implement persistent, deduplicated instant alerts and local-time daily digests with unsubscribe controls. Test retries and ineligible matches. Confirm polling terms per board and validate the employer shortlist before expanding toward 30–50 employers.
 3. **Pilot readiness** — add optional private CV handling, reporting, application dates, notes and history, stronger verification and cross-source deduplication, staging configuration, operations and accessibility checks. Revisit all 12 PRD scenarios. Keep referrals and payments out of this release.
 
 Outstanding founder decisions include the final brand, employer coverage, alert thresholds and infrastructure budget. The [PRD roadmap](../FirstPing-PRD.md#16-release-roadmap) remains the reference for later phases.
+
+## Milestone 2 — CV-based subscriptions, 22 December 2026
+
+The founder requested a senior engineering critique, visible subscriptions for new jobs matched to a CV, a 9.5+ quality target and separate commits for meaningful changes. The [review and scorecard](PRODUCT_REVIEW.md) define the benchmark before and after this work. This is the free MVP feature in FR-01, FR-05 and FR-06. No billing or paid plan was introduced.
+
+**Working flow.** In [Alerts](http://127.0.0.1:3000/alerts), import a supported CV or enter roles and skills. Review and edit the suggestions, choose location, job type, work mode, early-career preference, experience and graduation year, then preview or subscribe. Existing matches are separate from the inbox. An active or paused subscriber can browse all current matches with filters and pagination in Explore. Job details explain the rules and flag uncertainty.
+
+**Local architecture.** The static role and skill dictionaries and explicit experience and cohort rules are in [matching.ts](../lib/matching.ts). Files stay in the browser. Only the reviewed fields are persisted. The original file, CV text and name are unnecessary. One subscription belongs to the existing browser guest. Deletion clears settings, inbox and the associated contact. The browser may request desktop notification permission when the user explicitly enables it.
+
+**Worker.** The [sync CLI](../scripts/sync.ts) and web app share SQLite. Every pass checks configured boards, then the worker processes alerts about once per minute between passes. The job ID cursor excludes existing openings. Known publication dates before opt-in are excluded. A job with no publication date relies on discovery. Saved criteria changes and resuming begin a new window. A time-only edit keeps pending matches. Separate instant and daily records have unique owner, job and kind keys. Digest scheduling uses the selected local calendar day. Empty digests are skipped. Retries and edits do not generate new alerts. Failed source checks preserve listings and defer affected pending digest items.
+
+**Email.** Optional email is gated on configuration and a verified recipient. See [setup](../README.md) and [.env.example](../.env.example). This environment has no verified sender configuration. Tests mocked the [Resend submission API](https://resend.com/docs/api-reference/emails/send-email) and its [idempotency behavior](https://resend.com/docs/dashboard/emails/idempotency-keys). Verification codes expire after ten minutes, with five attempts. The verification rate limiter stores keyed pseudonymous identifiers for throttling, pruned on subsequent requests. Delivery stores the retry payload and key, rechecks consent and eligibility and stops after six attempts or 23 hours. Unsubscribe removes the address and pending sends. Provider acceptance does not prove inbox receipt.
+
+### Validation and scope
+
+- PRD §14.2 and §14.7 — Chrome imported synthetic PDF, DOCX and UTF-8 TXT documents locally. A blank scan displayed the manual-entry fallback. The PDF and DOCX uploads generated no POST. The preview and subscription omitted the synthetic candidate name. Edits survived reload. Exact location and work-mode matching, optional fields, negative eligibility checks and older closed links were exercised.
+- §14.3–4 and §14.11 — the registry now covers 15 Greenhouse and five Lever employers. The 22 December snapshot after expanding coverage contained 671 active listings with 671 distinct URLs, including 11 labeled internships. Counts change with each sync. Databricks and Coinbase timed out during monitoring, retained earlier records, and both recovered on recheck.
+- §14.5–6 — a controlled new job triggered one in-app alert, unrelated and ineligible jobs stayed out, and reprocessing, pausing and restarting did not replay prior items. Tests cover an 08:00 Asia/Kolkata digest, overnight matches after rescheduling, closures, edited eligibility, source recovery, retries, cancellation in flight and removing email. Delivery to a real mailbox and provider bounce handling remain unverified.
+- §14.8–10 — browser checks exercised two isolated guests, saving, following, tracking, subscription editing, inbox, read state, deletion and mobile navigation. Automated axe scans found no violations in the tested desktop explorer, setup and inbox and mobile setup. A full manual accessibility audit is pending.
+- `npm test` passed 44 tests, `npm run typecheck` and `npm run build` passed, and `npm run test:browser` passed in Chrome against an isolated production server. The [test fixtures](../tests/fixtures) are synthetic. No email was sent.
+- Local development and worker processes were launched for this handoff. They depend on the computer and the processes remaining active. There is no public deployment, cross-device account or installed system scheduler.
+
+### Next decisions
+
+1. Establish a verified sender and public HTTPS unsubscribe origin. Check delivery, permanent bounces, retry limits and latency with consenting recipients in staging.
+2. Add recoverable accounts and migrate guest activity without exposing one user’s data to another. Define retention for orphaned guest profiles and verification records.
+3. Compare recommendations against manually reviewed student CVs and employer requirements. Measure the PRD’s precision and freshness targets. Expand relevant student employers toward 30–50, then test coverage, closure latency and link validity.
+4. Finish pilot requirements including account deletion, sign-in, history and notes, reporting, operations monitoring and deployment configuration. Payments and referral workflows remain later releases.

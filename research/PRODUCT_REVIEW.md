@@ -23,3 +23,17 @@ Scores are engineering judgments on a 0–10 scale. The five categories are weig
 | Privacy and testing | 7.5 | Scoped SQLite queries and guest isolation work. Clearing a cookie loses access. No account recovery or automated full browser regression suite. | Private CV processing, review before storage, deletion, tested isolation, verified recovery and repeatable end-to-end regression checks. |
 
 **Baseline mean 4.5/10.** The first priority is an explicit path from a reviewed CV to a new matching role. Existing jobs should be available for preview without flooding subscribers. The second priority is to make missing information and delivery failures visible. A paid plan would address neither issue.
+
+## Reassessment on 22 December 2026
+
+The same rubric gives **8.1/10** for the updated product. The core subscription is working locally. The quality target above 9.5 remains unverified. These ratings distinguish local behavior from evidence available only during an actual pilot.
+
+| Category | Before | Now | Change and remaining risk |
+| --- | ---: | ---: | --- |
+| Discovery and usability | 7.5 | 8.5 | Alerts is visible in navigation and on Explore. My matches keeps filters and pagination. Closed links no longer point at a different vacancy. Mobile and automated accessibility checks passed. Students have yet to try the flow. |
+| CV relevance | 1.0 | 8.0 | Local parsing, editable suggestions and requirement checks explain the match. The dictionary and pattern rules miss nonstandard wording, unfamiliar skills and scanned CVs. No representative precision sample exists. |
+| Subscriptions | 0.0 | 8.0 | Instant inbox, daily schedule, browser notifications, pause, resume, deletion and conditional email are implemented. Live email delivery, sustained scheduler availability and bounces are open. |
+| Data reliability | 6.5 | 7.5 | Twenty boards were checked. Real source outages preserved jobs and recovered. The 671-role snapshot has only 11 internships, 355 missing job types, 447 missing work modes and 151 unknown publication dates. Coverage remains limited. |
+| Privacy and testing | 7.5 | 8.5 | Raw documents stay in the browser. An isolated Chrome run covers file import, new arrivals, guest separation, pause and deletion. Four automated accessibility scans were clean. Browser keys still lack recovery and no production access review has taken place. |
+
+The [validation record](BUILD_BRIEF.md#milestone-2--cv-based-subscriptions-22-december-2026) distinguishes automated checks, live source observations and unverified outcomes. A perfect test pass rate on local cases cannot establish relevance, timely email receipt or usability in a real pilot.
