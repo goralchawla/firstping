@@ -18,6 +18,8 @@ test("role alternatives include common title variants, without substring matches
   const roles = ["Data Analyst", "Backend Developer"];
   const title = "[Backend, Onsite] Software Engineering Intern";
   assert.ok(matchJob({ ...profile, roles }, { ...job, title }).matches);
+  assert.ok(matchJob({ ...profile, roles: ["Software Development Engineer"] }, job).matches);
+  assert.ok(matchJob({ ...profile, roles: ["SWE Internship"] }, { ...job, title: "Software Engineer, Winter Intern" }).matches);
   assert.ok(!matchJob({ ...profile, roles }, { ...job, title: "Frontend Developer" }).matches);
   assert.ok(!matchJob(profile, { ...job, title: "SDET", description: "Partner with software engineers" }).matches);
 });
@@ -49,7 +51,7 @@ test("clearly senior titles and firm experience floors exclude early-career matc
     assert.ok(!matchJob(profile, { ...job, title }).matches);
     assert.ok(matchJob({ ...profile, earlyCareer: false }, { ...job, title }).matches);
   }
-  for (const description of ["3+ years of experience", "Minimum 3 years", "3–5 years in software development",
+  for (const description of ["3+ years", "3+ years of experience", "Minimum 3 years", "3–5 years in software development",
     "Experience: 3 to 5 years", "3 years of relevant industry experience"]) {
     const posting = { ...job, description };
     assert.ok(!matchJob(profile, posting).matches, description);
@@ -79,6 +81,7 @@ test("CV suggestions preserve skill boundaries and only use explicit graduation 
   assert.deepEqual(extractProfile("Summer project 2025. Built JavaScript apps."), {
     roles: [], skills: ["JavaScript"], graduation: null,
   });
+  assert.deepEqual(extractProfile("Front-End Engineer, Batch of 2027").roles, ["Frontend Developer"]);
   assert.equal(extractProfile("Class of 2026 or later").graduation, null);
   assert.equal(extractProfile("2026 or 2027 graduates").graduation, null);
 });

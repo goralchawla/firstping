@@ -9,8 +9,8 @@
     "dev": "next dev -H 127.0.0.1",
     "build": "next build",
     "start": "next start -H 127.0.0.1",
-    "sync": "node scripts/sync.ts",
-    "watch:jobs": "node scripts/sync.ts --watch",
+    "sync": "node --env-file-if-exists=.env.local scripts/sync.ts",
+    "watch:jobs": "node --env-file-if-exists=.env.local scripts/sync.ts --watch",
     "test": "node --test tests/*.test.ts",
     "typecheck": "tsc --noEmit"
   },

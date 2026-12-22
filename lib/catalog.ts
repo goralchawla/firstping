@@ -145,7 +145,7 @@ export function change(db: DatabaseSync, owner: string, input: Change) {
     case "clear":
       db.exec("BEGIN IMMEDIATE");
       try {
-        for (const table of ["bookmarks", "applications", "follows"]) {
+        for (const table of ["bookmarks", "applications", "follows", "subscriptions", "email_contacts"]) {
           db.prepare(`DELETE FROM ${table} WHERE owner=?`).run(owner);
         }
         db.exec("COMMIT");

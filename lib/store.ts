@@ -2,6 +2,8 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Listing, Source } from "./feeds.ts";
+import { alertSchema } from "./alerts.ts";
+import { emailSchema } from "./email.ts";
 
 export function openDatabase(file = process.env.FIRSTPING_DB ?? "data/firstping.sqlite") {
   mkdirSync(dirname(file), { recursive: true });
@@ -54,6 +56,8 @@ export function openDatabase(file = process.env.FIRSTPING_DB ?? "data/firstping.
       updatedAt TEXT NOT NULL,
       PRIMARY KEY (owner, job)
     ) STRICT;
+    ${emailSchema}
+    ${alertSchema}
   `);
   return db;
 }

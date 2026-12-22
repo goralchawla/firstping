@@ -1,4 +1,6 @@
 import { setTimeout as wait } from "node:timers/promises";
+import { collect } from "../lib/alerts.ts";
+import { deliver } from "../lib/delivery.ts";
 import { fetchJobs } from "../lib/feeds.ts";
 import { database, recordSync, type Employer } from "../lib/store.ts";
 
@@ -39,6 +41,12 @@ if (ids.some(id => !sources.some(source => source.id === id))) {
 }
 
 const db = database();
+async function alerts() {
+  collect(db);
+  if (watch) db.prepare("INSERT OR REPLACE INTO worker VALUES (1,?)").run(new Date().toISOString());
+  await deliver(db);
+}
+
 const interval = 10 * 60_000;
 const retries = new Map<string, { delay: number; at: number }>();
 do {
@@ -59,6 +67,13 @@ do {
       retries.set(source.id, { delay, at: Date.now() + delay });
     }
   }
-  if (watch) await wait(interval);
+  await alerts();
+  if (watch) {
+    const next = Date.now() + interval;
+    while (Date.now() < next) {
+      await wait(Math.min(60_000, next - Date.now()));
+      await alerts();
+    }
+  }
 } while (watch);
 db.close();

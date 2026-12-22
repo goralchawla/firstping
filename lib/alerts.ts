@@ -1,0 +1,208 @@
+import type { DatabaseSync } from "node:sqlite";
+import { randomUUID } from "node:crypto";
+import { matchJob, type Criteria } from "./matching.ts";
+import { emailReady, emailStatus, unsubscribeToken } from "./email.ts";
+
+export type Settings = Criteria & {
+  instant: boolean; daily: boolean; time: string; zone: string; email: boolean;
+};
+export type Subscription = { settings: Settings; active: boolean; since: string };
+type Entry = { id: number; title: string; company: string; source: string; location: string;
+  type: string | null; mode: string | null; active: number; firstSeen: string; url: string; };
+type Posting = Entry & { description: string; publishedAt: string | null };
+export type Summary = Entry & { reasons: string[]; warnings: string[] };
+export type Preview = { count: number; jobs: Summary[] };
+export type Batch = {
+  id: string; kind: "instant" | "daily"; issued: string; seen: number;
+  status: string | null; jobs: Summary[];
+};
+
+export const alertSchema = `
+  CREATE TABLE IF NOT EXISTS subscriptions (
+    owner TEXT PRIMARY KEY, settings TEXT NOT NULL, active INTEGER NOT NULL,
+    since TEXT NOT NULL, cursor INTEGER NOT NULL, lastDigest TEXT NOT NULL
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS batches (
+    id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES subscriptions ON DELETE CASCADE,
+    kind TEXT NOT NULL, issued TEXT NOT NULL, seen INTEGER NOT NULL DEFAULT 0,
+    contact TEXT, status TEXT, attempts INTEGER NOT NULL DEFAULT 0, nextTry TEXT, body TEXT
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS inbox ON batches(owner, issued DESC);
+  CREATE TABLE IF NOT EXISTS matches (
+    owner TEXT NOT NULL REFERENCES subscriptions ON DELETE CASCADE,
+    job INTEGER NOT NULL REFERENCES jobs, kind TEXT NOT NULL, reason TEXT NOT NULL,
+    batch TEXT REFERENCES batches ON DELETE CASCADE, PRIMARY KEY(owner,job,kind)
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS by_batch ON matches(batch);
+  CREATE TABLE IF NOT EXISTS worker (id INTEGER PRIMARY KEY, heartbeat TEXT NOT NULL) STRICT;
+  CREATE TRIGGER IF NOT EXISTS disconnect_mail AFTER DELETE ON email_contacts BEGIN
+    UPDATE subscriptions SET settings=json_set(settings,'$.email',json('false')) WHERE owner=OLD.owner;
+    UPDATE batches SET status='cancelled',nextTry=NULL,contact=NULL,body=NULL WHERE owner=OLD.owner
+      AND status IN ('pending','retry');
+  END;
+`;
+
+function atomic<T>(db: DatabaseSync, action: () => T) {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const out = action();
+    db.exec("COMMIT");
+    return out;
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+}
+
+export function validate(input: Settings): Settings {
+  function terms(value: string[], max: number) {
+    if (!Array.isArray(value) || value.length > max ||
+      value.some(s => typeof s !== "string" || !s.trim() || s.length > 60 || /[\x00-\x1f]/.test(s))) {
+      throw new Error(`Enter up to ${max} short terms, separated by commas.`);
+    }
+    return [...new Set(value.map(s => s.trim()))];
+  }
+  const roles = terms(input.roles, 6);
+  const skills = terms(input.skills, 40);
+  if (!roles.length && !skills.length) throw new Error("Add at least one role or skill.");
+  const { location, type, mode, experience, graduation, earlyCareer, instant, daily, time, zone, email } = input;
+  if (![earlyCareer, instant, daily, email].every(flag => typeof flag === "boolean")
+    || typeof location !== "string" || !/^[a-zA-Z ]{0,50}$/.test(location)
+    || !["", "Full-time", "Internship", "Contract", "Part-time"].includes(type)
+    || !["", "Remote", "Hybrid", "On-site"].includes(mode)) throw new Error("Check your job preferences.");
+  if (experience !== null && (!Number.isInteger(experience) || experience < 0 || experience > 60)) {
+    throw new Error("Enter 0 to 60 years of experience, or leave it blank.");
+  }
+  if (graduation !== null && (!Number.isInteger(graduation) || graduation < 1950 || graduation > 2100)) {
+    throw new Error("Check the graduation year.");
+  }
+  if (!instant && !daily) throw new Error("Select instant alerts, a daily digest or both.");
+  if (typeof time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)
+    || typeof zone !== "string" || zone.length > 64) throw new Error("Check the delivery time.");
+  try { new Intl.DateTimeFormat("en", { timeZone: zone }); }
+  catch { throw new Error("Choose a valid time zone."); }
+  return { roles, skills, location, type, mode, experience, graduation, earlyCareer, instant, daily, time, zone, email };
+}
+
+export function subscription(db: DatabaseSync, owner: string): Subscription | null {
+  const row = db.prepare("SELECT settings, active, since FROM subscriptions WHERE owner=?").get(owner);
+  return row ? { settings: JSON.parse(String(row.settings)), active: !!row.active, since: String(row.since) } : null;
+}
+
+// The local calendar day is the digest key, including on clock changes.
+function localTime(now: string, zone: string) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit",
+  }).formatToParts(new Date(now));
+  const p = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
+}
+
+export function saveSubscription(db: DatabaseSync, owner: string, input: Settings, active = true,
+  now = new Date().toISOString()) {
+  if (!owner) throw new Error("Missing guest session");
+  const settings = validate(input);
+  if (active && settings.email && (!emailReady() || !emailStatus(db, owner).verified)) {
+    throw new Error("Verify your email address first.");
+  }
+  atomic(db, () => {
+    const old = subscription(db, owner);
+    if (old?.active === active && JSON.stringify(old.settings) === JSON.stringify(settings)) return;
+    const local = localTime(now, settings.zone);
+    // Never backfill the catalogue when starting, resuming or replacing criteria.
+    db.prepare(`INSERT INTO subscriptions VALUES (?,?,?,?,(SELECT coalesce(max(id),0) FROM jobs),?)
+      ON CONFLICT(owner) DO UPDATE SET settings=excluded.settings, active=excluded.active,
+        since=excluded.since, cursor=excluded.cursor, lastDigest=excluded.lastDigest`)
+      .run(owner, JSON.stringify(settings), Number(active), now, local.time >= settings.time ? local.date : "");
+    db.prepare("DELETE FROM matches WHERE owner=? AND batch IS NULL").run(owner);
+    db.prepare(`UPDATE batches SET status='cancelled', nextTry=NULL, body=NULL, contact=NULL
+      WHERE owner=? AND status IN ('pending','retry')`).run(owner);
+  });
+}
+
+const fields = `j.id, j.source, j.title, s.company, j.location, j.type, j.mode, j.url, j.active, j.firstSeen`;
+const postings = `SELECT ${fields}, j.description, j.publishedAt FROM jobs j
+  JOIN sources s ON s.id=j.source WHERE j.active=1 AND s.error IS NULL`;
+
+export function preview(db: DatabaseSync, input: Settings): Preview {
+  const criteria = validate(input);
+  const jobs: Summary[] = [];
+  let count = 0;
+  const query = db.prepare(postings + " ORDER BY coalesce(j.publishedAt,j.firstSeen) DESC, j.id DESC");
+  for (const item of query.iterate()) {
+    const job = item as Posting;
+    const result = matchJob(criteria, job);
+    if (!result.matches) continue;
+    count++;
+    if (jobs.length < 20) {
+      const { description, publishedAt, ...summary } = job;
+      jobs.push({ ...summary, reasons: result.reasons, warnings: result.warnings });
+    }
+  }
+  return { jobs, count };
+}
+
+export function batchJobs(db: DatabaseSync, owner: string, batch: string): Summary[] {
+  return db.prepare(`SELECT ${fields}, m.reason FROM matches m JOIN jobs j ON j.id=m.job
+    JOIN sources s ON s.id=j.source WHERE m.owner=? AND m.batch=? ORDER BY j.id DESC`)
+    .all(owner, batch).map(({ reason, ...job }) => ({ ...job, ...JSON.parse(String(reason)) }));
+}
+
+export function unread(db: DatabaseSync, owner: string) {
+  return Number(db.prepare("SELECT count(*) AS n FROM batches WHERE owner=? AND seen=0").get(owner)!.n);
+}
+
+export function inbox(db: DatabaseSync, owner: string): Batch[] {
+  return db.prepare(`SELECT id, kind, issued, seen, status FROM batches
+    WHERE owner=? ORDER BY issued DESC, rowid DESC LIMIT 50`).all(owner)
+    .map(row => ({ ...row, jobs: batchJobs(db, owner, String(row.id)) } as Batch));
+}
+
+export function collect(db: DatabaseSync, now = new Date().toISOString()) {
+  atomic(db, () => {
+    const latest = Number(db.prepare("SELECT coalesce(max(id),0) AS n FROM jobs").get()!.n);
+    const add = db.prepare("INSERT OR IGNORE INTO matches VALUES (?,?,?,?,?)");
+    const enqueue = db.prepare(`INSERT INTO batches(id,owner,kind,issued,contact,status,nextTry)
+      VALUES (?,?,?,?,?,?,?)`);
+    for (const row of db.prepare("SELECT * FROM subscriptions WHERE active=1").all()) {
+      const owner = String(row.owner);
+      const settings: Settings = JSON.parse(String(row.settings));
+      const local = localTime(now, settings.zone);
+      const due = settings.daily && local.time >= settings.time && row.lastDigest !== local.date;
+      if (!due && row.cursor === latest) continue;
+      const token = settings.email && emailStatus(db, owner).verified ? unsubscribeToken(db, owner) : null;
+      function issue(kind: "instant" | "daily") {
+        const id = randomUUID();
+        enqueue.run(id, owner, kind, now, token, token ? "pending" : null, now);
+        return id;
+      }
+      const newJobs = db.prepare(postings + ` AND j.id>? AND (j.publishedAt IS NULL OR j.publishedAt>=?)
+        ORDER BY j.id`).all(row.cursor, row.since) as Posting[];
+      for (const job of newJobs) {
+        const hit = matchJob(settings, job);
+        if (!hit.matches) continue;
+        const reason = JSON.stringify({ reasons: hit.reasons, warnings: hit.warnings });
+        if (settings.instant) add.run(owner, job.id, "instant", reason, issue("instant"));
+        if (settings.daily) add.run(owner, job.id, "daily", reason, null);
+      }
+      if (due) {
+        // Re-check pending jobs against current descriptions, closures and source health.
+        const pending = db.prepare(postings + ` AND j.id IN
+          (SELECT job FROM matches WHERE owner=? AND batch IS NULL)`).all(owner) as Posting[];
+        // Defer unverified listings to the next digest after recovery.
+        db.prepare(`DELETE FROM matches WHERE owner=? AND batch IS NULL AND job IN
+          (SELECT j.id FROM jobs j JOIN sources s ON s.id=j.source WHERE j.active=0 OR s.error IS NULL)`).run(owner);
+        let digest: string | undefined;
+        for (const job of pending) {
+          const hit = matchJob(settings, job);
+          if (!hit.matches) continue;
+          digest ??= issue("daily");
+          add.run(owner, job.id, "daily", JSON.stringify({reasons: hit.reasons, warnings: hit.warnings}), digest);
+        }
+      }
+      db.prepare("UPDATE subscriptions SET cursor=?, lastDigest=? WHERE owner=?")
+        .run(latest, due ? local.date : row.lastDigest, owner);
+    }
+  });
+}

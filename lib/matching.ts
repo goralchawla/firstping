@@ -26,15 +26,18 @@ function roleText(text: string) {
     .replace(/\b(?:swe|sde)(?=\d?\b)/g, "software engineer ")
     .replace(/\bengineering\b/g, "engineer")
     .replace(/\bsoftware (?:development(?: engineer)?|developer)\b/g, "software engineer")
+    .replace(/\b(frontend|backend|fullstack)(?: software)? (?:developer|engineer)\b/g, "$1 engineer")
     .replace(/\bproduct management\b/g, "product manager")
+    .replace(/\binternship\b/g, "intern")
     .replace(/\bml\b/g, "machine learning")
     .replace(/\s+/g, " ");
 }
 
 function matchesRole(title: string, role: string) {
-  const term = roleText(role);
+  let term = roleText(role);
+  if (title.includes(" intern ")) term = term.replace(/(\w )intern $/, "$1");
   if (term.trim() && title.includes(term)) return true;
-  const area = term.trim().match(/^(frontend|backend|fullstack)(?: software)? (?:developer|engineer)$/);
+  const area = term.trim().match(/^(frontend|backend|fullstack) engineer$/);
   if (area) return title.includes(" " + area[1] + " ") && /\b(?:developer|engineer|intern)\b/.test(title);
   if (term === " machine learning engineer ") return title.includes(" machine learning intern ");
   return term === " software engineer " &&
@@ -43,7 +46,8 @@ function matchesRole(title: string, role: string) {
 
 const roleNames = [
   "Software Engineer", "Frontend Developer", "Backend Developer", "Full Stack Developer",
-  "Data Analyst", "Data Scientist", "Data Engineer", "Machine Learning Engineer",
+  "Data Analyst", "Data Scientist", "Data Science Intern", "Data Engineer",
+  "Machine Learning Engineer", "Machine Learning Intern",
   "Product Manager", "Product Designer", "DevOps Engineer", "QA Engineer", "Business Analyst",
 ];
 const skillNames = [
@@ -112,7 +116,7 @@ function minimumYears(text: string) {
     const start = years.index!;
     const before = line.slice(Math.max(0, start - 40), start);
     const after = line.slice(start + years[0].length, start + years[0].length + 65);
-    if (/\b(?:exp(?:erience)?|minimum|at least|required)\b/i.test(before) ||
+    if (/\b(?:exp(?:erience)?|minimum|at least|required)\b/i.test(before) || (!before.trim() && !after.trim()) ||
         /^(?: in\b|[^.!?]*\b(?:exp(?:erience)?|required)\b)/i.test(after)) {
       minimum = Math.max(minimum ?? 0, Number(years[1]));
     }
@@ -120,7 +124,7 @@ function minimumYears(text: string) {
   return minimum;
 }
 
-const senior = /\b(?:senior|sr|staff|principal|lead|director|head|architect|vp|chief|iii|iv)\b|\b(?:engineering|team|people) manager\b/i;
+const senior = /\b(?:senior|sr|staff|principal|lead(?! generation)|director|head|architect|vp|chief|iii|iv)\b|\b(?:engineering|team|people) manager\b/i;
 
 export function matchJob(criteria: Criteria, job: Posting) {
   const reasons: string[] = [];
@@ -143,27 +147,27 @@ export function matchJob(criteria: Criteria, job: Posting) {
     if (criteria[field] !== job[field]) return reject(label + " doesn’t match your preference.");
     reasons.push(criteria[field]);
   }
-  if (criteria.skills.length) {
-    const shared = sharedSkills(job.title + "\n" + job.description, criteria.skills);
-    if (!shared.length) return reject("None of your skills are mentioned.");
-    reasons.push("Mentions " + shared.slice(0, 4).join(", "));
-  }
-
-  const years = minimumYears(job.description);
+  const text = job.title + "\n" + job.description;
+  const years = minimumYears(text);
   if (years === null) warnings.push("Minimum experience is unclear.");
   else {
     const limit = Math.min(criteria.experience ?? Infinity, criteria.earlyCareer ? 2 : Infinity);
     const stated = years + (years === 1 ? " year" : " years") + " of experience";
     if (years > limit) return reject("The employer asks for " + stated + ".");
     if (criteria.experience === null) warnings.push("Check the requirement for " + stated + ".");
-    else reasons.push(years === 0 ? "Open to freshers" : "Asks for " + stated);
+    else reasons.push(years === 0 ? "Lists a 0-year minimum" : "Asks for " + stated);
   }
-  const batches = graduationYears(job.title + "\n" + job.description);
+  const batches = graduationYears(text);
   if (batches.length) {
     const listed = "The employer lists the " + batches.join(" or ") + " batch.";
     if (criteria.graduation === null) warnings.push(listed);
     else if (batches.includes(criteria.graduation)) reasons.push("Lists the " + criteria.graduation + " batch");
     else return reject(listed);
   } else if (criteria.graduation !== null) warnings.push("Graduation year eligibility is unclear.");
+  if (criteria.skills.length) {
+    const shared = sharedSkills(text, criteria.skills);
+    if (!shared.length) return reject("None of your skills are mentioned.");
+    reasons.push("Mentions " + shared.slice(0, 4).join(", "));
+  }
   return { matches: true, reasons, warnings };
 }
