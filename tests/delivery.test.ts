@@ -111,3 +111,13 @@ test("an in-flight provider failure cannot revive a cancelled send", async t => 
   await deliver(db, at(9));
   assert.equal(transport.mock.callCount(), 1);
 });
+
+test("a change in mandatory experience prevents delivery on a retry", async t => {
+  const { db, transport, status } = setup(t);
+  transport.mock.mockImplementationOnce(async () => Response.json({}, { status: 503 }));
+  await deliver(db, at(1));
+  recordSync(db, employer, { jobs: [{ ...job, description: "Minimum 5 years of experience required." }] }, at(2));
+  await deliver(db, at(4));
+  assert.equal(status(), "cancelled");
+  assert.equal(transport.mock.callCount(), 1);
+});

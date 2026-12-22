@@ -145,3 +145,16 @@ test("two guests cannot read or erase one another's matches", t => {
   assert.deepEqual(batchJobs(db, "a", a.id), []);
   assert.equal(inbox(db, "b")[0].jobs[0].url, job("new").url);
 });
+
+test("rescheduling a digest keeps previous matches and the original observation window", t => {
+  const { db, sync } = setup(t);
+  const morning = { ...settings, daily: true, instant: false };
+  saveSubscription(db, "a", morning, true, at("00:10"));
+  sync([job("overnight")], at("01:30"));
+  saveSubscription(db, "a", { ...morning, time: "09:00" }, true, at("02:00"));
+  collect(db, at("02:30"));
+  assert.equal(unread(db, "a"), 0);
+  collect(db, at("03:30"));
+  assert.equal(inbox(db, "a")[0].jobs[0].url, job("overnight").url);
+  assert.equal(subscription(db, "a")?.since, at("00:10"));
+});

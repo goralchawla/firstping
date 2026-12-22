@@ -108,13 +108,23 @@ export function saveSubscription(db: DatabaseSync, owner: string, input: Setting
   }
   atomic(db, () => {
     const old = subscription(db, owner);
-    if (old?.active === active && JSON.stringify(old.settings) === JSON.stringify(settings)) return;
+    const encoded = JSON.stringify(settings);
+    if (old?.active === active && JSON.stringify(old.settings) === encoded) return;
     const local = localTime(now, settings.zone);
+    if (old?.active && active && JSON.stringify({
+      ...old.settings, time: settings.time, zone: settings.zone,
+    }) === encoded) {
+      // Moving the digest time must preserve overnight discoveries and any pending retries.
+      db.prepare(`UPDATE subscriptions SET settings=?,
+        lastDigest=CASE WHEN ?>=? THEN ? ELSE lastDigest END WHERE owner=?`)
+        .run(encoded, local.time, settings.time, local.date, owner);
+      return;
+    }
     // Never backfill the catalogue when starting, resuming or replacing criteria.
     db.prepare(`INSERT INTO subscriptions VALUES (?,?,?,?,(SELECT coalesce(max(id),0) FROM jobs),?)
       ON CONFLICT(owner) DO UPDATE SET settings=excluded.settings, active=excluded.active,
         since=excluded.since, cursor=excluded.cursor, lastDigest=excluded.lastDigest`)
-      .run(owner, JSON.stringify(settings), Number(active), now, local.time >= settings.time ? local.date : "");
+      .run(owner, encoded, Number(active), now, local.time >= settings.time ? local.date : "");
     db.prepare("DELETE FROM matches WHERE owner=? AND batch IS NULL").run(owner);
     db.prepare(`UPDATE batches SET status='cancelled', nextTry=NULL, body=NULL, contact=NULL
       WHERE owner=? AND status IN ('pending','retry')`).run(owner);
@@ -146,10 +156,14 @@ export function preview(db: DatabaseSync, input: Settings): Preview {
   return { jobs, count };
 }
 
-export function batchJobs(db: DatabaseSync, owner: string, batch: string): Summary[] {
-  return db.prepare(`SELECT ${fields}, m.reason FROM matches m JOIN jobs j ON j.id=m.job
+export function batchJobs(db: DatabaseSync, owner: string, batch: string, recheck?: Settings): Summary[] {
+  return db.prepare(`SELECT ${fields}, m.reason, s.error, j.description FROM matches m JOIN jobs j ON j.id=m.job
     JOIN sources s ON s.id=j.source WHERE m.owner=? AND m.batch=? ORDER BY j.id DESC`)
-    .all(owner, batch).map(({ reason, ...job }) => ({ ...job, ...JSON.parse(String(reason)) }));
+    .all(owner, batch).map(({ reason, description, error, ...job }) => {
+      if (!recheck) return { ...job, ...JSON.parse(String(reason)) };
+      const hit = matchJob(recheck, { ...job, description } as Posting);
+      return { ...job, active: !error && hit.matches ? job.active : 0, reasons: hit.reasons, warnings: hit.warnings };
+    });
 }
 
 export function unread(db: DatabaseSync, owner: string) {

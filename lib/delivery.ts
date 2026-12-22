@@ -26,9 +26,10 @@ export async function deliver(db: DatabaseSync, now = new Date().toISOString()) 
       finish("failed");
       continue;
     }
-    const batch = batchJobs(db, owner, String(id));
+    const batch = batchJobs(db, owner, String(id), sub.settings);
     const jobs = batch.filter(job => job.active);
-    if (!jobs.length || (row.body && batch.length !== jobs.length)) {
+    if (!jobs.length || (row.body && (batch.length !== jobs.length ||
+      jobs.some(job => !String(row.body).includes(job.url))))) {
       finish("cancelled");
       continue;
     }
