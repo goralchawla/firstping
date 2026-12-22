@@ -85,6 +85,9 @@ kbd { border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; font: 1
 .results { min-height: 0; flex: 1; display: grid; grid-template-columns: minmax(0, 39%) minmax(0, 1fr); gap: 24px; }
 .list { min-height: 0; display: flex; flex-direction: column; }
 .results-heading { margin: 0 2px 14px; }
+.scope { display: flex; gap: 15px; align-items: center; }
+.scope a { color: var(--blue); font-weight: 535; font-size: 13px; }
+.scope a:hover { text-decoration: underline; }
 .results-heading h2 { font-size: 16px; font-weight: 620; letter-spacing: -.022em; }
 .results-heading .control {
   height: 26px; font-size: 13px; padding: 0; background: none; box-shadow: none; border: 0; gap: 7px;
@@ -238,6 +241,9 @@ dialog p { color: var(--body); line-height: 1.7; margin-top: 6px; }
   .actions .track,.actions .tracking { margin: 0; width: 100%; }
 }
 @media (max-width: 380px) {
+  .scope { gap: 8px; }
+  .scope a,.results-heading .control { font-size: 12px; }
+  .results-heading .control svg:first-child { display: none; }
   .country { display: none; }
   .guest { margin-left: auto; }
   .facts { font-size: 12px; }

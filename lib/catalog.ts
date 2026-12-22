@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Listing } from "./feeds.ts";
+import { currentMatches, subscription } from "./alerts.ts";
 
 export const views = ["explore", "saved", "applications", "watchlist"] as const;
 export type View = typeof views[number];
@@ -39,6 +40,12 @@ export function catalog(db: DatabaseSync, owner: string, params: URLSearchParams
   else if (view === "applications") filters.push("a.job IS NOT NULL");
   else filters.push("j.active=1");
   if (view === "watchlist") filters.push("f.source IS NOT NULL");
+  if (view === "explore" && get("matches") === "1") {
+    const sub = subscription(db, owner);
+    const ids = sub ? Array.from(currentMatches(db, sub.settings), job => job.id) : [];
+    filters.push("j.id IN (SELECT value FROM json_each(?))");
+    values.push(JSON.stringify(ids));
+  }
 
   if (get("q")) {
     filters.push("instr(lower(j.title || ' ' || s.company || ' ' || j.description), lower(?)) > 0");

@@ -125,20 +125,23 @@ const fields = `j.id, j.source, j.title, s.company, j.location, j.type, j.mode, 
 const postings = `SELECT ${fields}, j.description, j.publishedAt FROM jobs j
   JOIN sources s ON s.id=j.source WHERE j.active=1 AND s.error IS NULL`;
 
-export function preview(db: DatabaseSync, input: Settings): Preview {
-  const criteria = validate(input);
-  const jobs: Summary[] = [];
-  let count = 0;
+export function* currentMatches(db: DatabaseSync, criteria: Settings): Generator<Summary> {
   const query = db.prepare(postings + " ORDER BY coalesce(j.publishedAt,j.firstSeen) DESC, j.id DESC");
   for (const item of query.iterate()) {
     const job = item as Posting;
     const result = matchJob(criteria, job);
     if (!result.matches) continue;
+    const { description, publishedAt, ...summary } = job;
+    yield { ...summary, reasons: result.reasons, warnings: result.warnings };
+  }
+}
+
+export function preview(db: DatabaseSync, input: Settings): Preview {
+  const jobs: Summary[] = [];
+  let count = 0;
+  for (const match of currentMatches(db, validate(input))) {
     count++;
-    if (jobs.length < 20) {
-      const { description, publishedAt, ...summary } = job;
-      jobs.push({ ...summary, reasons: result.reasons, warnings: result.warnings });
-    }
+    if (jobs.length < 20) jobs.push(match);
   }
   return { jobs, count };
 }

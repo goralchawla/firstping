@@ -3,7 +3,7 @@ import test, { type TestContext } from "node:test";
 import {
   batchJobs, collect, inbox, preview, saveSubscription, subscription, unread, type Settings,
 } from "../lib/alerts.ts";
-import { change } from "../lib/catalog.ts";
+import { catalog, change } from "../lib/catalog.ts";
 import type { Listing } from "../lib/feeds.ts";
 import { openDatabase, recordSync, type Employer } from "../lib/store.ts";
 
@@ -48,6 +48,19 @@ test("preview explains current matches, validates settings and never backfills o
   sync([job("old"), job("late", { publishedAt: at("01:05") })], at("01:20"));
   assert.equal(unread(db, "a"), 0);
   assert.deepEqual(subscription(db, "a")?.settings, settings);
+});
+
+test("a saved alert filters all pages of Explore and never personalizes another guest", t => {
+  const { db, sync } = setup(t);
+  const jobs = Array.from({ length: 22 }, (_, id) => job(String(id)));
+  sync([...jobs, job("unrelated", { title: "Product Designer" })], at("00:30"));
+  saveSubscription(db, "a", settings, true, at("01:00"));
+  assert.equal(preview(db, settings).jobs.length, 20);
+  const params = new URLSearchParams("matches=1&page=2");
+  assert.equal(catalog(db, "a", params).jobs.length, 2);
+  assert.equal(catalog(db, "b", params).total, 0);
+  params.set("location", "Mumbai");
+  assert.equal(catalog(db, "a", params).total, 0);
 });
 
 test("one instant alert survives worker retries, edits, failure, closure and reopening", t => {

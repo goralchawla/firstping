@@ -35,9 +35,12 @@ function Result({ job }: { job: Summary }) {
   </div>;
 }
 
-function Results({ results }: { results: Preview }) {
+function Results({ results, saved }: { results: Preview; saved?: boolean }) {
   return <section className="panel matches">
-    <h2>Current matches <span>{results.count}</span></h2>
+    <div className="page-title">
+      <h2>Current matches <span>{results.count}</span></h2>
+      {saved && results.count > 0 && <Link className="text-link" href="/?matches=1">Explore all</Link>}
+    </div>
     <p>{results.count ? "Existing roles are for review only. Check eligibility with the employer."
       : "No matches right now. Try fewer requirements or keep your alert for future openings."}</p>
     {results.jobs.map(job => <Result key={job.id} job={job}/>)}
@@ -284,7 +287,7 @@ export function AlertCenter({ current, locations, initialResults, batches, conta
               {batch.jobs.map(job => <Result key={job.id} job={job}/>)}
             </div>)}
           </section>
-          {initialResults && <Results results={initialResults}/>}
+          {initialResults && <Results results={initialResults} saved/>}
         </div>
       </div>
     </>}

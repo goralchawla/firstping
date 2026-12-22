@@ -135,7 +135,8 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
   const section = sections[view];
   const lastSync = companies.map(c => c.lastSuccess || "").sort().at(-1);
   const sync = companies.some(c => c.error) ? "Sync issues" : lastSync ? "Last sync " + age(lastSync) : "No sources";
-  const filtered = ["q", "mode", "type", "location", "days", "company", "stage"].some(k => params.has(k));
+  const personal = view === "explore" && params.get("matches") === "1";
+  const filtered = personal || ["q", "mode", "type", "location", "days", "company", "stage"].some(k => params.has(k));
   const query = params.toString();
   function href(job?: number, index = page) {
     const url = new URLSearchParams(params);
@@ -150,7 +151,7 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
     <Header view={view} count={unread(database(), owner)}/>
     <main className={`wrap ${showDetails ? "chosen" : ""}`}>
       <div className="page-title">
-        <h1>{section.title}</h1>
+        <h1>{personal ? "My matches" : section.title}</h1>
         <div className="title-tools">
         {!!companies.length && <Companies companies={companies.map(c => ({...c, checked: c.lastSuccess && age(c.lastSuccess)}))}
           sync={view === "watchlist" ? undefined : sync}/>}
@@ -167,7 +168,12 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
       </div> : details ? <div className="results">
         <section className="list" aria-label="Job results">
           <div className="results-heading">
-            <h2 aria-live="polite">{total.toLocaleString("en-IN")} {total === 1 ? "job" : "jobs"}</h2>
+            <div className="scope">
+              <h2 aria-live="polite">{total.toLocaleString("en-IN")} {total === 1 ? "job" : "jobs"}</h2>
+              {alert && view === "explore" && <Link href={personal ? "/" : "/?matches=1"}>
+                {personal ? "All jobs" : "My matches"}
+              </Link>}
+            </div>
             <Sort query={query} label={section.sort}/>
           </div>
           <div className="scroll" key={href()}>
