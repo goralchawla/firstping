@@ -2,6 +2,8 @@
 
 FirstPing finds jobs and internships in India from Greenhouse and Lever. Subscribe to matching openings, follow companies, save jobs and track applications. The web app and worker share a local SQLite database.
 
+**Live demo:** [Open FirstPing](https://firstping-pi.vercel.app/)
+
 ## Run locally
 
 Use Node.js 24 or newer. From the project root, run the following commands.
