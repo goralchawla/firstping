@@ -71,3 +71,9 @@ The founder requested a senior engineering critique, visible subscriptions for n
 2. Add recoverable accounts and migrate guest activity without exposing one user’s data to another. Define retention for orphaned guest profiles and verification records.
 3. Compare recommendations against manually reviewed student CVs and employer requirements. Measure the PRD’s precision and freshness targets. Expand relevant student employers toward 30–50, then test coverage, closure latency and link validity.
 4. Finish pilot requirements including account deletion, sign-in, history and notes, reporting, operations monitoring and deployment configuration. Payments and referral workflows remain later releases.
+
+## Cloud setup in progress — 22 December 2026
+
+The founder authorized deploying to their Vercel account and creating a free Supabase project in Mumbai. The Vercel project is [firstping](https://vercel.com/goralchawla/firstping) and the Supabase project is [firstping](https://supabase.com/dashboard/project/jfblsceanqykgukznhri). The migration in `supabase/migrations/202612220001_firstping.sql` was applied successfully to the new database. All 11 tables exist in the private `firstping` schema. Verified that `anon` and `authenticated` have neither schema usage nor table access. The generic Supabase advisory reported that RLS was disabled, but explicit privilege checks confirmed zero accessible application tables for both roles.
+
+The cloud application deployment is pending. Current runtime queries still use local SQLite and the worker still assumes a persistent process. Next steps are a least-privilege server-only PostgreSQL connection, query and transaction migration with regression tests, an initial import of public job feeds, and a compatible scheduled worker. Email configuration remains optional and unverified. Keep the Vercel Hobby deployment within its limits for personal development and testing.
