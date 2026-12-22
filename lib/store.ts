@@ -87,18 +87,22 @@ export async function recordSync(
     // Reconcile a complete snapshot atomically. A failure only updates source health.
     if ("jobs" in result) {
       await db.prepare("UPDATE jobs SET active=0 WHERE source=? AND active=1").run(id);
-      const put = db.prepare(`
-        INSERT INTO jobs (source, "externalId", title, location, mode, type, "publishedAt",
-                          url, description, "firstSeen", "lastSeen")
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(source, "externalId") DO UPDATE SET
-          title=excluded.title, location=excluded.location, mode=excluded.mode,
-          type=excluded.type, "publishedAt"=excluded."publishedAt", url=excluded.url,
-          description=excluded.description, "lastSeen"=excluded."lastSeen", active=1
-      `);
-      for (const job of result.jobs) {
-        await put.run(id, job.externalId, job.title, job.location, job.mode, job.type,
-          job.publishedAt, job.url, job.description, checkedAt, checkedAt);
+      const columns = 11;
+      const chunkSize = 50;
+      for (let offset = 0; offset < result.jobs.length; offset += chunkSize) {
+        const batch = result.jobs.slice(offset, offset + chunkSize);
+        const rows = batch.map(() => `(${Array(columns).fill("?").join(", ")})`).join(", ");
+        const values = batch.flatMap(job => [id, job.externalId, job.title, job.location,
+          job.mode, job.type, job.publishedAt, job.url, job.description, checkedAt, checkedAt]);
+        await db.prepare(`
+          INSERT INTO jobs (source, "externalId", title, location, mode, type, "publishedAt",
+                            url, description, "firstSeen", "lastSeen")
+          VALUES ${rows}
+          ON CONFLICT(source, "externalId") DO UPDATE SET
+            title=excluded.title, location=excluded.location, mode=excluded.mode,
+            type=excluded.type, "publishedAt"=excluded."publishedAt", url=excluded.url,
+            description=excluded.description, "lastSeen"=excluded."lastSeen", active=1
+        `).run(...values);
       }
     }
   });

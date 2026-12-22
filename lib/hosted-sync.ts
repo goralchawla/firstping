@@ -21,18 +21,36 @@ export function scheduleHostedSync() {
     `).get(now.toISOString(), new Date(now.getTime() - interval).toISOString());
     if (!claim) { await db.close(); return; }
     try {
-      const results = await Promise.allSettled(employers.map(async source => {
+      const checks = await Promise.all(employers.map(async source => {
         try {
-          await recordSync(db, source, { jobs: await fetchJobs(source) });
-          return true;
+          return { source, result: { jobs: await fetchJobs(source) } as const };
         } catch (error) {
           const message = error instanceof Error ? error.message : "Feed sync failed";
-          console.error("FirstPing feed sync failed", source.id, message);
-          await recordSync(db, source, { error: message });
-          return false;
+          return { source, result: { error: message } as const };
         }
       }));
-      const failed = results.filter(result => result.status === "rejected" || !result.value).length;
+
+      // Board fetches stay parallel; two snapshot writes leave a pool connection
+      // available for page reads while large job batches are saved.
+      let next = 0;
+      let failed = 0;
+      const persist = async () => {
+        while (next < checks.length) {
+          const check = checks[next++];
+          try {
+            await recordSync(db, check.source, check.result);
+            if ("error" in check.result) {
+              failed++;
+              console.error("FirstPing feed sync failed", check.source.id, check.result.error);
+            }
+          } catch (error) {
+            failed++;
+            console.error("FirstPing source persistence failed", check.source.id,
+              error instanceof Error ? error.message : "Database write failed");
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(2, checks.length) }, () => persist()));
       await collect(db);
       await deliver(db);
       if (failed) console.warn("FirstPing feed sync finished with source errors", failed);
