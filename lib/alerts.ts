@@ -6,37 +6,37 @@ import { emailReady, emailStatus, unsubscribeToken } from "./email.ts";
 export type Settings = Criteria & {
   instant: boolean; daily: boolean; time: string; zone: string; email: boolean;
 };
-export type Subscription = { settings: Settings; active: boolean; since: string };
+export type PersonalProfile = { settings: Settings; active: boolean; since: string };
 type Entry = { id: number; title: string; company: string; source: string; location: string;
   type: string | null; mode: string | null; active: number; firstSeen: string; url: string; };
 type Posting = Entry & { description: string; publishedAt: string | null };
 export type Summary = Entry & { reasons: string[]; warnings: string[] };
 export type Preview = { count: number; jobs: Summary[] };
 export type Batch = {
-  id: string; kind: "instant" | "daily"; issued: string; seen: number;
+  id: string; kind: "daily"; issued: string; seen: number;
   status: string | null; jobs: Summary[];
 };
 
 export const alertSchema = `
-  CREATE TABLE IF NOT EXISTS subscriptions (
+  CREATE TABLE IF NOT EXISTS personal_profiles (
     owner TEXT PRIMARY KEY, settings TEXT NOT NULL, active INTEGER NOT NULL,
     since TEXT NOT NULL, cursor INTEGER NOT NULL, "lastDigest" TEXT NOT NULL
   ) STRICT;
   CREATE TABLE IF NOT EXISTS batches (
-    id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES subscriptions ON DELETE CASCADE,
+    id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES personal_profiles ON DELETE CASCADE,
     kind TEXT NOT NULL, issued TEXT NOT NULL, seen INTEGER NOT NULL DEFAULT 0,
     contact TEXT, status TEXT, attempts INTEGER NOT NULL DEFAULT 0, "nextTry" TEXT, body TEXT
   ) STRICT;
   CREATE INDEX IF NOT EXISTS inbox ON batches(owner, issued DESC);
   CREATE TABLE IF NOT EXISTS matches (
-    owner TEXT NOT NULL REFERENCES subscriptions ON DELETE CASCADE,
+    owner TEXT NOT NULL REFERENCES personal_profiles ON DELETE CASCADE,
     job INTEGER NOT NULL REFERENCES jobs, kind TEXT NOT NULL, reason TEXT NOT NULL,
     batch TEXT REFERENCES batches ON DELETE CASCADE, PRIMARY KEY(owner,job,kind)
   ) STRICT;
   CREATE INDEX IF NOT EXISTS by_batch ON matches(batch);
   CREATE TABLE IF NOT EXISTS worker (id INTEGER PRIMARY KEY, heartbeat TEXT NOT NULL) STRICT;
   CREATE TRIGGER IF NOT EXISTS disconnect_mail AFTER DELETE ON email_contacts BEGIN
-    UPDATE subscriptions SET settings=json_set(settings,'$.email',json('false')) WHERE owner=OLD.owner;
+    UPDATE personal_profiles SET settings=json_set(settings,'$.email',json('false')) WHERE owner=OLD.owner;
     UPDATE batches SET status='cancelled',"nextTry"=NULL,contact=NULL,body=NULL WHERE owner=OLD.owner
       AND status IN ('pending','retry');
   END;
@@ -64,16 +64,16 @@ export function validate(input: Settings): Settings {
   if (graduation !== null && (!Number.isInteger(graduation) || graduation < 1950 || graduation > 2100)) {
     throw new Error("Check the graduation year.");
   }
-  if (!instant && !daily) throw new Error("Select instant alerts, a daily digest or both.");
+  if (instant || !daily) throw new Error("FirstPing sends one daily email with new matches.");
   if (typeof time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)
     || typeof zone !== "string" || zone.length > 64) throw new Error("Check the delivery time.");
   try { new Intl.DateTimeFormat("en", { timeZone: zone }); }
   catch { throw new Error("Choose a valid time zone."); }
-  return { roles, skills, location, type, mode, experience, graduation, earlyCareer, instant, daily, time, zone, email };
+  return { roles, skills, location, type, mode, experience, graduation, earlyCareer, instant: false, daily: true, time, zone, email };
 }
 
-export async function subscription(db: Database, owner: string): Promise<Subscription | null> {
-  const row = await db.prepare("SELECT settings, active, since FROM subscriptions WHERE owner=?").get(owner);
+export async function personalProfile(db: Database, owner: string): Promise<PersonalProfile | null> {
+  const row = await db.prepare("SELECT settings, active, since FROM personal_profiles WHERE owner=?").get(owner);
   return row ? { settings: JSON.parse(String(row.settings)), active: !!row.active, since: String(row.since) } : null;
 }
 
@@ -87,7 +87,7 @@ function localTime(now: string, zone: string) {
   return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
 }
 
-export async function saveSubscription(db: Database, owner: string, input: Settings, active = true,
+export async function savePersonalProfile(db: Database, owner: string, input: Settings, active = true,
   now = new Date().toISOString()) {
   if (!owner) throw new Error("Missing guest session");
   const settings = validate(input);
@@ -95,7 +95,7 @@ export async function saveSubscription(db: Database, owner: string, input: Setti
     throw new Error("Verify your email address first.");
   }
   await db.transaction(async db => {
-    const old = await subscription(db, owner);
+    const old = await personalProfile(db, owner);
     const encoded = JSON.stringify(settings);
     if (old?.active === active && JSON.stringify(old.settings) === encoded) return;
     const local = localTime(now, settings.zone);
@@ -103,13 +103,13 @@ export async function saveSubscription(db: Database, owner: string, input: Setti
       ...old.settings, time: settings.time, zone: settings.zone,
     }) === encoded) {
       // Moving the digest time must preserve overnight discoveries and any pending retries.
-      await db.prepare(`UPDATE subscriptions SET settings=?,
+      await db.prepare(`UPDATE personal_profiles SET settings=?,
         "lastDigest"=CASE WHEN ?>=? THEN ? ELSE "lastDigest" END WHERE owner=?`)
         .run(encoded, local.time, settings.time, local.date, owner);
       return;
     }
     // Never backfill the catalogue when starting, resuming or replacing criteria.
-    await db.prepare(`INSERT INTO subscriptions VALUES (?,?,?,?,(SELECT coalesce(max(id),0) FROM jobs),?)
+    await db.prepare(`INSERT INTO personal_profiles VALUES (?,?,?,?,(SELECT coalesce(max(id),0) FROM jobs),?)
       ON CONFLICT(owner) DO UPDATE SET settings=excluded.settings, active=excluded.active,
         since=excluded.since, cursor=excluded.cursor, "lastDigest"=excluded."lastDigest"`)
       .run(owner, encoded, Number(active), now, local.time >= settings.time ? local.date : "");
@@ -172,16 +172,16 @@ export async function collect(db: Database, now = new Date().toISOString(), dail
     const add = db.prepare("INSERT INTO matches VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING");
     const enqueue = db.prepare(`INSERT INTO batches(id,owner,kind,issued,contact,status,"nextTry")
       VALUES (?,?,?,?,?,?,?)`);
-    for (const row of await db.prepare("SELECT * FROM subscriptions WHERE active=1").all()) {
+    for (const row of await db.prepare("SELECT * FROM personal_profiles WHERE active=1").all()) {
       const owner = String(row.owner);
       const settings: Settings = JSON.parse(String(row.settings));
       const local = localTime(now, settings.zone);
       const due = settings.daily && (dailyRun || local.time >= settings.time) && row.lastDigest !== local.date;
       if (!due && row.cursor === latest) continue;
       const token = settings.email && (await emailStatus(db, owner)).verified ? await unsubscribeToken(db, owner) : null;
-      async function issue(kind: "instant" | "daily") {
+      async function issue() {
         const id = randomUUID();
-        await enqueue.run(id, owner, kind, now, token, token ? "pending" : null, now);
+        await enqueue.run(id, owner, "daily", now, token, token ? "pending" : null, now);
         return id;
       }
       const newJobs = await db.prepare(postings + ` AND j.id>? AND (j."publishedAt" IS NULL OR j."publishedAt">=?)
@@ -190,7 +190,6 @@ export async function collect(db: Database, now = new Date().toISOString(), dail
         const hit = matchJob(settings, job);
         if (!hit.matches) continue;
         const reason = JSON.stringify({ reasons: hit.reasons, warnings: hit.warnings });
-        if (settings.instant) await add.run(owner, job.id, "instant", reason, await issue("instant"));
         if (settings.daily) await add.run(owner, job.id, "daily", reason, null);
       }
       if (due) {
@@ -204,11 +203,11 @@ export async function collect(db: Database, now = new Date().toISOString(), dail
         for (const job of pending) {
           const hit = matchJob(settings, job);
           if (!hit.matches) continue;
-          digest ??= await issue("daily");
+          digest ??= await issue();
           await add.run(owner, job.id, "daily", JSON.stringify({reasons: hit.reasons, warnings: hit.warnings}), digest);
         }
       }
-      await db.prepare("UPDATE subscriptions SET cursor=?, \"lastDigest\"=? WHERE owner=?")
+      await db.prepare("UPDATE personal_profiles SET cursor=?, \"lastDigest\"=? WHERE owner=?")
         .run(latest, due ? local.date : row.lastDigest, owner);
     }
   });

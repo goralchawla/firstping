@@ -218,7 +218,7 @@ export function Guest() {
   const [confirm, setConfirm] = useState(false);
   return <Modal className="guest" title="Guest profile" onClose={() => setConfirm(false)}
     trigger={<><span className="avatar"><UserRound size={18}/></span>Guest<ChevronDown size={15}/></>}>
-    <p>Your job alerts, saved jobs, applications and watchlist are linked to this browser. Clearing cookies or switching browsers will remove access.</p>
+    <p>Your saved jobs, applications and watchlist are linked to this browser. Clearing cookies or switching browsers will remove access.</p>
     {confirm && <p>Delete these records from FirstPing? This can’t be undone.</p>}
     <div className="actions">
       <button disabled={pending} className="button danger" onClick={() => confirm

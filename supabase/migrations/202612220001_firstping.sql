@@ -67,7 +67,7 @@ create table email_requests (
 create index email_requests_guest on email_requests("guestHash","sentAt");
 create index email_requests_address on email_requests("addressHash","sentAt");
 create index email_requests_expiry on email_requests("sentAt");
-create table subscriptions (
+create table personal_profiles (
   owner text primary key,
   settings text not null,
   active integer not null check (active in (0,1)),
@@ -77,7 +77,7 @@ create table subscriptions (
 );
 create table batches (
   id text primary key,
-  owner text not null references subscriptions(owner) on delete cascade,
+  owner text not null references personal_profiles(owner) on delete cascade,
   kind text not null,
   issued text not null,
   seen integer not null default 0 check (seen in (0,1)),
@@ -90,7 +90,7 @@ create table batches (
 create index inbox on batches(owner, issued desc);
 create index pending_delivery on batches("nextTry") where status in ('pending','retry');
 create table matches (
-  owner text not null references subscriptions(owner) on delete cascade,
+  owner text not null references personal_profiles(owner) on delete cascade,
   job integer not null references jobs(id),
   kind text not null,
   reason text not null,
@@ -106,7 +106,7 @@ create table worker (
 create function disconnect_mail() returns trigger language plpgsql
 set search_path = firstping, pg_catalog as $$
 begin
-  update subscriptions set settings=jsonb_set(settings::jsonb,'{email}','false'::jsonb)::text where owner=old.owner;
+  update personal_profiles set settings=jsonb_set(settings::jsonb,'{email}','false'::jsonb)::text where owner=old.owner;
   update batches set status='cancelled',"nextTry"=null,contact=null,body=null where owner=old.owner
     and status in ('pending','retry');
   return old;

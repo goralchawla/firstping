@@ -1,7 +1,6 @@
 import Link from "next/link";
-import { Bell, Bookmark, BriefcaseBusiness, Compass, Star } from "lucide-react";
+import { Bookmark, BriefcaseBusiness, Compass, FileText, Star } from "lucide-react";
 import { views, type View } from "../lib/catalog";
-import { Notices } from "./notices";
 import { Guest } from "./controls";
 
 export const sections = {
@@ -15,7 +14,7 @@ export function home(view: View) {
   return view === "explore" ? "/" : "/?view=" + view;
 }
 
-export function Header({ view, count }: { view: View | "alerts"; count: number }) {
+export function Header({ view, personal }: { view: View | "profile"; personal: boolean }) {
   return <header className="header">
     <div className="wrap topbar">
       <Link href="/" className="brand"><img src="/icon.svg" width="35" height="35" alt="" />FirstPing</Link>
@@ -26,9 +25,9 @@ export function Header({ view, count }: { view: View | "alerts"; count: number }
             <Icon size={18}/>{name}
           </Link>;
         })}
-        <Link href="/alerts" aria-current={view === "alerts" ? "page" : undefined}>
-          <Bell size={18}/>Alerts<Notices count={count}/>
-        </Link>
+        {personal && <Link href="/profile" aria-current={view === "profile" ? "page" : undefined}>
+          <FileText size={18}/>My profile
+        </Link>}
       </nav>
       <span className="country"><span aria-hidden="true">🇮🇳</span> India</span>
       <Guest/>

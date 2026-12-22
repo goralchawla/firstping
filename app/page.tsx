@@ -1,7 +1,7 @@
 import Link from "next/link";
 import {
   ArrowLeft, ArrowUpRight, BriefcaseBusiness, Building2, ChevronLeft, ChevronRight,
-  Bell, Clock3, MapPin, Search,
+  Clock3, FileText, MapPin, Search,
 } from "lucide-react";
 import { catalog, stages, type Company, type Details, type Job, type View } from "../lib/catalog";
 import { database } from "../lib/store";
@@ -9,9 +9,10 @@ import { guest } from "./session";
 import { Companies, CopyLink, Employer, Filters, Logo, Save, Sort, Track } from "./controls";
 
 import { Header, sections, home } from "./header";
-import { subscription, unread } from "../lib/alerts";
+import { personalProfile } from "../lib/alerts";
 import { matchJob, type Criteria } from "../lib/matching";
 import { scheduleHostedSync } from "../lib/hosted-sync";
+import { firstPingMode, personalOwner } from "../lib/mode";
 
 function age(iso: string) {
   const minutes = Math.floor((Date.now() - Date.parse(iso)) / 60000);
@@ -131,9 +132,12 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
     if (typeof value === "string" && value) params.set(key, value);
   }
   const owner = await guest();
-  const alert = await subscription(database(), owner);
+  const isPersonal = firstPingMode() === "personal";
+  const db = database(owner);
+  const alert = isPersonal ? await personalProfile(db, personalOwner()) : null;
+  if (!isPersonal) params.delete("matches");
   const { companies, locations, view, jobs, details, total, page, pages, showDetails } =
-    await catalog(database(), owner, params);
+    await catalog(db, owner, params, alert?.settings);
   const section = sections[view];
   const lastSync = companies.map(c => c.lastSuccess || "").sort().at(-1);
   const sync = companies.some(c => c.error) ? "Sync issues" : lastSync ? "Last sync " + age(lastSync) : "No sources";
@@ -150,15 +154,15 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
   }
 
   return <>
-    <Header view={view} count={await unread(database(), owner)}/>
+    <Header view={view} personal={isPersonal}/>
     <main className={`wrap ${showDetails ? "chosen" : ""}`}>
       <div className="page-title">
         <h1>{personal ? "My matches" : section.title}</h1>
         <div className="title-tools">
         {!!companies.length && <Companies companies={companies.map(c => ({...c, checked: c.lastSuccess && age(c.lastSuccess)}))}
           sync={view === "watchlist" ? undefined : sync}/>}
-        {view === "explore" && <Link className="button alert-cta" href="/alerts">
-          <Bell size={16}/>{alert ? "My job alerts" : "Get job alerts"}
+        {isPersonal && view === "explore" && <Link className="button alert-cta" href="/profile">
+          <FileText size={16}/>{alert ? "My CV profile" : "Add my CV"}
         </Link>}
         </div>
       </div>

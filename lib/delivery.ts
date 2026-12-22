@@ -1,5 +1,5 @@
 import type { Database } from "./db.ts";
-import { batchJobs, subscription } from "./alerts.ts";
+import { batchJobs, personalProfile } from "./alerts.ts";
 import { emailReady, emailStatus, PermanentEmailError, sendEmail, unsubscribeToken } from "./email.ts";
 
 // Persist the exact message before submitting it. A crash after acceptance can
@@ -14,7 +14,7 @@ export async function deliver(db: Database, now = new Date().toISOString()) {
       WHERE id=? AND status IN ('pending','retry') AND "nextTry"<=? RETURNING *`).get(lease, id, now);
     if (!row) continue;
     const owner = String(row.owner);
-    const sub = await subscription(db, owner);
+    const sub = await personalProfile(db, owner);
     const recipient = await emailStatus(db, owner);
     const finish = (status: string) => db.prepare(`UPDATE batches SET status=?,contact=NULL,body=NULL,"nextTry"=NULL
       WHERE id=? AND "nextTry"=?`).run(status, id, lease);
@@ -33,17 +33,15 @@ export async function deliver(db: Database, now = new Date().toISOString()) {
       await finish("cancelled");
       continue;
     }
-    const digest = row.kind === "daily";
-    const subject = digest ? "Your FirstPing daily digest" : "New match on FirstPing";
+    const subject = "Your FirstPing morning job digest";
     const origin = new URL(process.env.FIRSTPING_URL!).origin;
-    const note = digest && sub.settings.instant ? "These roles were also included in your instant alerts.\n\n" : "";
-    const body = String(row.body ?? (note + jobs.map(job => [
+    const body = String(row.body ?? (jobs.map(job => [
       job.title + " at " + job.company, [job.location, job.mode, job.type].filter(Boolean).join(" · "),
       "Found " + new Date(job.firstSeen).toLocaleString("en-IN", { timeZone: sub.settings.zone }) + " " + sub.settings.zone,
       job.reasons.join(" · "), job.warnings.join(" "), job.url,
     ].filter(Boolean).join("\n")).join("\n\n") +
-      "\n\nManage alerts in your original browser " + origin + "/alerts" +
-      "\nUnsubscribe from email " + origin + "/unsubscribe#" + row.contact));
+      "\n\nManage your private CV profile at " + origin + "/profile" +
+      "\nStop this email at " + origin + "/unsubscribe#" + row.contact));
     await db.prepare("UPDATE batches SET body=? WHERE id=?").run(body, id);
     try {
       await sendEmail(recipient.email, subject, body, "alerts/" + id);

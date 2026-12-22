@@ -17,7 +17,7 @@ declare
 begin
   foreach table_name in array array[
     'sources', 'jobs', 'bookmarks', 'follows', 'applications', 'email_contacts',
-    'email_requests', 'subscriptions', 'batches', 'matches', 'worker'
+    'email_requests', 'personal_profiles', 'batches', 'matches', 'worker'
   ] loop
     execute format('alter table firstping.%I enable row level security', table_name);
     if not exists (

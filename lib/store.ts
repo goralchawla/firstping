@@ -57,15 +57,18 @@ export function openDatabase(file = process.env.FIRSTPING_DB ?? "data/firstping.
       updatedAt TEXT NOT NULL,
       PRIMARY KEY (owner, job)
     ) STRICT;
-    ${emailSchema}
-    ${alertSchema}
   `);
+  const hasLegacyProfile = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='subscriptions'").get();
+  const hasPersonalProfile = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='personal_profiles'").get();
+  if (hasLegacyProfile && !hasPersonalProfile) db.exec("ALTER TABLE subscriptions RENAME TO personal_profiles");
+  db.exec(`${emailSchema}${alertSchema}`);
   return sqliteDatabase(db);
 }
 
-let connection: Database;
-export function database() {
-  return connection ??= process.env.DATABASE_URL ? postgresDatabase() : openDatabase();
+let localConnection: Database;
+export function database(owner?: string) {
+  if (process.env.DATABASE_URL) return postgresDatabase(owner);
+  return localConnection ??= openDatabase();
 }
 
 export type Employer = Source & { id: string; company: string };

@@ -26,11 +26,12 @@ export function postgresPool() {
 
 // The transaction-mode pooler may reassign the underlying server connection
 // between transactions, so scope the search path to each transaction.
-export async function withPostgres<T>(action: (client: PoolClient) => Promise<T>): Promise<T> {
+export async function withPostgres<T>(action: (client: PoolClient) => Promise<T>, owner?: string): Promise<T> {
   const client = await postgresPool().connect();
   try {
     await client.query("BEGIN");
     await client.query("SET LOCAL search_path = firstping, pg_catalog");
+    if (owner !== undefined) await client.query("SELECT set_config('firstping.owner', $1, true)", [owner]);
     const result = await action(client);
     await client.query("COMMIT");
     return result;

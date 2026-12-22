@@ -87,11 +87,11 @@ function transactionDatabase(client: PoolClient): Database {
   return db;
 }
 
-export function postgresDatabase(): Database {
+export function postgresDatabase(owner?: string): Database {
   const transaction = <T>(action: (db: Database) => Promise<T>) =>
     withPostgres(async client => {
       return action(transactionDatabase(client));
-    });
+    }, owner);
   return {
     prepare: sql => ({
       all: (...values) => transaction(db => db.prepare(sql).all(...values)),

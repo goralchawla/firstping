@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { collect, inbox, saveSubscription, subscription, type Settings } from "../lib/alerts.ts";
+import { collect, inbox, savePersonalProfile, personalProfile, type Settings } from "../lib/alerts.ts";
 import { deliver } from "../lib/delivery.ts";
 import { unsubscribe } from "../lib/email.ts";
 import type { Listing } from "../lib/feeds.ts";
@@ -15,7 +15,7 @@ const job: Listing = {
 };
 const settings: Settings = {
   roles: ["Data Analyst"], skills: [], location: "", type: "", mode: "", earlyCareer: true,
-  experience: null, graduation: null, instant: true, daily: false, time: "09:00", zone: "Asia/Kolkata", email: true,
+  experience: null, graduation: null, instant: false, daily: true, time: "09:00", zone: "Asia/Kolkata", email: true,
 };
 const at = (minutes: number) => new Date(Date.UTC(2026, 11, 21, 0, minutes)).toISOString();
 const token = "a".repeat(64);
@@ -28,9 +28,9 @@ async function setup(t: TestContext) {
   const db = openDatabase(":memory:");
   t.after(async () => (await db.close()));
   (await db.prepare("INSERT INTO email_contacts(owner,email,verified,token) VALUES ('guest','a@example.com',1,?)").run(token));
-  (await saveSubscription(db, "guest", settings, true, at(0)));
+  (await savePersonalProfile(db, "guest", settings, true, at(0)));
   (await recordSync(db, employer, { jobs: [job] }, at(1)));
-  (await collect(db, at(1)));
+  (await collect(db, at(1), true));
   const status = async () => (await inbox(db, "guest"))[0].status;
   return { db, transport, status };
 }
@@ -67,10 +67,10 @@ for (const reason of ["pause", "unsubscribe", "address change", "job closure"]) 
     transport.mock.mockImplementationOnce(async () => { throw new Error("timeout"); });
     await deliver(db, at(1));
     assert.equal((await status()), "retry");
-    if (reason === "pause") (await saveSubscription(db, "guest", settings, false, at(2)));
+    if (reason === "pause") (await savePersonalProfile(db, "guest", settings, false, at(2)));
     if (reason === "unsubscribe") {
       (await unsubscribe(db, token));
-      assert.equal((await subscription(db, "guest"))?.settings.email, false);
+      assert.equal((await personalProfile(db, "guest"))?.settings.email, false);
     }
     if (reason === "address change") {
       (await db.prepare("UPDATE email_contacts SET email='b@example.com',token=?").run("b".repeat(64)));
@@ -103,7 +103,7 @@ test("an uncertain send is never replayed beyond the provider's idempotency wind
 test("an in-flight provider failure cannot revive a cancelled send", async t => {
   const { db, transport, status } = (await setup(t));
   transport.mock.mockImplementationOnce(async () => {
-    (await saveSubscription(db, "guest", settings, false, at(2)));
+    (await savePersonalProfile(db, "guest", settings, false, at(2)));
     return Response.json({}, { status: 503 });
   });
   await deliver(db, at(1));

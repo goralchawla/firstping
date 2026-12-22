@@ -1,6 +1,6 @@
 import type { Database } from "./db.ts";
 import type { Listing } from "./feeds.ts";
-import { currentMatches, subscription } from "./alerts.ts";
+import { currentMatches, type Settings } from "./alerts.ts";
 
 export const views = ["explore", "saved", "applications", "watchlist"] as const;
 export type View = typeof views[number];
@@ -20,7 +20,7 @@ export type Job = Omit<Listing, "externalId" | "description" | "url"> & {
 
 export type Details = Job & Pick<Listing, "description" | "url">;
 
-export async function catalog(db: Database, owner: string, params: URLSearchParams) {
+export async function catalog(db: Database, owner: string, params: URLSearchParams, profile?: Settings) {
   const companies = (await db.prepare(`
     SELECT s.id, s.company, s.provider, s."lastSuccess", s.error, count(j.id) AS openings,
            CASE WHEN f.owner IS NOT NULL THEN 1 ELSE 0 END AS following
@@ -41,8 +41,7 @@ export async function catalog(db: Database, owner: string, params: URLSearchPara
   else filters.push("j.active=1");
   if (view === "watchlist") filters.push("f.source IS NOT NULL");
   if (view === "explore" && get("matches") === "1") {
-    const sub = await subscription(db, owner);
-    const ids = sub ? (await currentMatches(db, sub.settings)).map(job => job.id) : [];
+    const ids = profile ? (await currentMatches(db, profile)).map(job => job.id) : [];
     filters.push(ids.length ? "j.id IN (" + ids.map(() => "?").join(",") + ")" : "1=0");
     values.push(...ids.map(String));
   }
@@ -155,7 +154,7 @@ export async function change(db: Database, owner: string, input: Change) {
       break;
     case "clear":
       await db.transaction(async db => {
-        for (const table of ["bookmarks", "applications", "follows", "subscriptions", "email_contacts"]) {
+        for (const table of ["bookmarks", "applications", "follows"]) {
           await db.prepare(`DELETE FROM ${table} WHERE owner=?`).run(owner);
         }
       });
