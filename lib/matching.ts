@@ -154,8 +154,9 @@ export function matchJob(criteria: Criteria, job: Posting) {
     const limit = Math.min(criteria.experience ?? Infinity, criteria.earlyCareer ? 2 : Infinity);
     const stated = years + (years === 1 ? " year" : " years") + " of experience";
     if (years > limit) return reject("The employer asks for " + stated + ".");
-    if (criteria.experience === null) warnings.push("Check the requirement for " + stated + ".");
-    else reasons.push(years === 0 ? "Lists a 0-year minimum" : "Asks for " + stated);
+    if (years === 0) reasons.push("Lists a 0-year minimum");
+    else if (criteria.experience === null) warnings.push("Check the requirement for " + stated + ".");
+    else reasons.push("Asks for " + stated);
   }
   const batches = graduationYears(text);
   if (batches.length) {

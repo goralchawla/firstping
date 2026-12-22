@@ -1,41 +1,16 @@
 import Link from "next/link";
 import {
-  ArrowLeft, ArrowUpRight, Bookmark, BriefcaseBusiness, Building2, ChevronLeft, ChevronRight,
-  Clock3, Compass, MapPin, Search, Star,
+  ArrowLeft, ArrowUpRight, BriefcaseBusiness, Building2, ChevronLeft, ChevronRight,
+  Bell, Clock3, MapPin, Search,
 } from "lucide-react";
-import { catalog, stages, views, type Company, type Details, type Job, type View } from "../lib/catalog";
+import { catalog, stages, type Company, type Details, type Job, type View } from "../lib/catalog";
 import { database } from "../lib/store";
 import { guest } from "./session";
-import { Companies, CopyLink, Employer, Filters, Guest, Logo, Save, Sort, Track } from "./controls";
+import { Companies, CopyLink, Employer, Filters, Logo, Save, Sort, Track } from "./controls";
 
-const sections = {
-  explore: { name: "Explore", title: "Explore jobs", icon: Compass, sort: "Early career first" },
-  saved: { name: "Saved", title: "Saved jobs", icon: Bookmark, sort: "Recently saved" },
-  applications: { name: "Applications", title: "Applications", icon: BriefcaseBusiness, sort: "Recently updated" },
-  watchlist: { name: "Watchlist", title: "Watchlist", icon: Star, sort: "Early career first" },
-};
-
-function home(view: View) {
-  return view === "explore" ? "/" : "/?view=" + view;
-}
-
-function Header({ view }: { view: View }) {
-  return <header className="header">
-    <div className="wrap topbar">
-      <Link href="/" className="brand"><img src="/icon.svg" width="35" height="35" alt="" />FirstPing</Link>
-      <nav aria-label="Main">
-        {views.map(v => {
-          const { icon: Icon, name } = sections[v];
-          return <Link key={v} href={home(v)} aria-current={v === view ? "page" : undefined}>
-            <Icon size={18}/>{name}
-          </Link>;
-        })}
-      </nav>
-      <span className="country"><span aria-hidden="true">🇮🇳</span> India</span>
-      <Guest/>
-    </div>
-  </header>;
-}
+import { Header, sections, home } from "./header";
+import { subscription, unread } from "../lib/alerts";
+import { matchJob, type Criteria } from "../lib/matching";
 
 function age(iso: string) {
   const minutes = Math.floor((Date.now() - Date.parse(iso)) / 60000);
@@ -86,7 +61,8 @@ function Description({ text }: { text: string }) {
   </div>;
 }
 
-function JobDetails({ job, company, back }: { job: Details; company: Company; back: string }) {
+function JobDetails({ job, company, back, criteria }: { job: Details; company: Company; back: string; criteria?: Criteria }) {
+  const fit = criteria && matchJob(criteria, job);
   const provider = company.provider === "lever" ? "Lever" : "Greenhouse";
   return <article className="details" aria-labelledby="job-title">
     <Link className="back" href={back} scroll={false}><ArrowLeft size={17}/>Back to results</Link>
@@ -110,6 +86,11 @@ function JobDetails({ job, company, back }: { job: Details; company: Company; ba
     </div>
     {!job.active ? <p className="warning">This listing is no longer on the employer’s board.</p>
       : company.error && <p className="warning">The latest sync failed. Confirm availability on the employer’s site.</p>}
+    {fit && <div className="fit">
+      <strong>{fit.matches ? "Matches your alert" : "Outside your alert"}</strong>
+      {fit.matches && <p>{fit.reasons.join(" · ")}</p>}
+      {!!fit.warnings.length && <p>{fit.warnings.join(" ")}</p>}
+    </div>}
     <Description text={job.description}/>
     <footer>
       <strong>{company.company} · {provider}</strong>
@@ -147,8 +128,10 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
   for (const [key, value] of Object.entries(await searchParams)) {
     if (typeof value === "string" && value) params.set(key, value);
   }
+  const owner = await guest();
+  const alert = subscription(database(), owner);
   const { companies, locations, view, jobs, details, total, page, pages, showDetails } =
-    catalog(database(), await guest(), params);
+    catalog(database(), owner, params);
   const section = sections[view];
   const lastSync = companies.map(c => c.lastSuccess || "").sort().at(-1);
   const sync = companies.some(c => c.error) ? "Sync issues" : lastSync ? "Last sync " + age(lastSync) : "No sources";
@@ -164,12 +147,17 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
   }
 
   return <>
-    <Header view={view}/>
+    <Header view={view} count={unread(database(), owner)}/>
     <main className={`wrap ${showDetails ? "chosen" : ""}`}>
       <div className="page-title">
         <h1>{section.title}</h1>
+        <div className="title-tools">
         {!!companies.length && <Companies companies={companies.map(c => ({...c, checked: c.lastSuccess && age(c.lastSuccess)}))}
           sync={view === "watchlist" ? undefined : sync}/>}
+        {view === "explore" && <Link className="button alert-cta" href="/alerts">
+          <Bell size={16}/>{alert ? "My job alerts" : "Get job alerts"}
+        </Link>}
+        </div>
       </div>
       <Filters key={view} query={query} view={view} companies={companies.map(c => c.company)} locations={locations} stages={stages}/>
       {!details && params.has("job") ? <div className="empty">
@@ -191,7 +179,7 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
             </nav>}
           </div>
         </section>
-        <JobDetails key={details.id} job={details} back={href()} company={companies.find(c => c.id === details.source)!}/>
+        <JobDetails key={details.id} job={details} back={href()} criteria={alert?.settings} company={companies.find(c => c.id === details.source)!}/>
       </div> : <Empty view={view} filtered={filtered} hasSources={companies.length > 0}/>}
     </main>
   </>;

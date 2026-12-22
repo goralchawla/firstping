@@ -42,13 +42,6 @@ export function Filters({ query, view, companies, locations, stages }: {
   const term = params.get("q") ?? "";
   useEffect(() => { setText(term); }, [term]);
   useEffect(() => {
-    // Read the local snapshot again while browsing. Only the worker polls employers.
-    const refresh = setInterval(() => {
-      if (document.visibilityState === "visible") router.refresh();
-    }, 60_000);
-    return () => clearInterval(refresh);
-  }, [router]);
-  useEffect(() => {
     function focus(event: KeyboardEvent) {
       if (event.key === "/" && document.activeElement !== search.current && !document.querySelector("dialog[open]")) {
         event.preventDefault();
@@ -225,11 +218,11 @@ export function Guest() {
   const [confirm, setConfirm] = useState(false);
   return <Modal className="guest" title="Guest profile" onClose={() => setConfirm(false)}
     trigger={<><span className="avatar"><UserRound size={18}/></span>Guest<ChevronDown size={15}/></>}>
-    <p>Your saved jobs, applications and watchlist are linked to this browser. Clearing cookies or switching browsers will remove access.</p>
+    <p>Your job alerts, saved jobs, applications and watchlist are linked to this browser. Clearing cookies or switching browsers will remove access.</p>
     {confirm && <p>Delete these records from FirstPing? This can’t be undone.</p>}
     <div className="actions">
       <button disabled={pending} className="button danger" onClick={() => confirm
-        ? change({action: "clear"}, () => location.assign("/")) : setConfirm(true)}>
+        ? change({action: "clear"}, () => { localStorage.removeItem("firstping-notifications"); location.assign("/"); }) : setConfirm(true)}>
         {confirm ? "Delete permanently" : "Clear my data"}
       </button>
       {confirm && <button className="button" onClick={() => setConfirm(false)}>Cancel</button>}

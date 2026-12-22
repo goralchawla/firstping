@@ -245,3 +245,20 @@ dialog p { color: var(--body); line-height: 1.7; margin-top: 6px; }
   .filter-row .control { padding-inline: 7px; gap: 4px; }
   .filter-row .control:first-child svg:first-child { display: none; }
 }
+
+.title-tools { display: flex; align-items: center; gap: 22px; }
+.alert-cta { gap: 7px; color: var(--blue); border-color: #c5d3f7; }
+.alert-cta:hover { background: var(--wash); border-color: var(--blue); }
+.badge { background: var(--blue); color: white; font-size: 11px; min-width: 18px; padding: 1px 4px; border-radius: 10px; text-align: center; }
+.fit { border-left: 3px solid var(--blue); background: var(--wash); padding: 12px 15px; margin-top: 21px; font-size: 13px; color: var(--body); }
+.fit p { margin-top: 3px; }
+.empty button { margin-top: 19px; }
+@media (min-width:801px) and (max-width:1000px) {
+  .topbar nav a svg { display:none; }
+  .topbar nav { gap: 20px; margin-left: 30px; }
+}
+@media (max-width:800px) {
+  .badge { position: absolute; top: 3px; right: calc(50% - 25px); }
+  .title-tools:has(.alert-cta) .synced { display:none; }
+  .topbar nav a { font-size: clamp(10px, 2.8vw, 11px); }
+}
