@@ -1,16 +1,18 @@
 # Employer icons
 
-FirstPing uses the original PNG icons in `public/companies/` to identify employers in local development. Each employer's public website or web app manifest linked to the corresponding file on 21 December 2026. These links document provenance. Before a public release, check each brand's terms and permissions for redistribution and use initials where needed. Listing a job does not imply an employer partnership.
+FirstPing uses the original PNG icons in `public/companies/` to identify employers in local development. We checked each employer’s public website or web app manifest on 21 December 2026 and added Karya and Dozee on 22 December. Karya’s `.ico` URL serves PNG bytes. Before a public release, check each brand's terms and permissions for redistribution and use initials where needed. Listing a job does not imply an employer partnership.
 
 | Employer and source page | Original PNG |
 | --- | --- |
 | [Coinbase](https://status.coinbase.com/) | [coinbase.png](https://dka575ofm4ao0.cloudfront.net/pages-favicon_logos/original/1359/favicon-96.png) |
 | [Databricks](https://www.databricks.com/) | [databricks.png](https://www.databricks.com/en-website-assets/icons/icon-96x96.png?v=c9b9916c3b27dc51866c46b79a6e9b88) |
+| [Dozee](https://www.dozeehealth.ai/) | [dozee.png](https://static.wixstatic.com/media/bb6c7f_fef607c5f199425d904f6b908e66ff2b~mv2.png/v1/fill/w_32%2Ch_32%2Clg_1%2Cusm_0.66_1.00_0.01/bb6c7f_fef607c5f199425d904f6b908e66ff2b~mv2.png) |
 | [Enterpret](https://www.enterpret.com/careers) | [enterpret.png](https://cdn.prod.website-files.com/69e6b779dbc68d6b76294ae1/69e6b779dbc68d6b76294e61_Final%20icon%20256.png) |
 | [GitLab](https://about.gitlab.com/) | [gitlab.png](https://about.gitlab.com/images/ico/favicon-192x192.png) |
 | [Groww](https://groww.in/manifest.json?v=1) | [groww.png](https://groww.in/groww-logo-270.png) |
 | [HackerRank](https://www.hackerrank.com/) | [hackerrank.png](https://www.hackerrank.com/_sherpa/assets/static/apple-touch-icon.png) |
 | [Hevo Data](https://hevodata.com/careers/) | [hevodata.png](https://res.cloudinary.com/hevo/image/upload/v1767677715/website-rewamp/favicon/white/Favicon_white_96x96_pnetz0.png) |
+| [Karya](https://www.karya.in/) | [karya.png](https://www.karya.in/favicon.ico) |
 | [Meesho](https://www.meesho.io/) | [meesho.png](https://www.meesho.io/img/meesho-logo.png) |
 | [Mindtickle](https://www.mindtickle.com/) | [mindtickle.png](https://www.mindtickle.com/images/favicon.png) |
 | [MongoDB](https://status.mongodb.com/) | [mongodb.png](https://dka575ofm4ao0.cloudfront.net/pages-favicon_logos/original/88803/StatusPage_Favicon_96_x_96.png) |

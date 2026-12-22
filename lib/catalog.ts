@@ -75,7 +75,11 @@ export function catalog(db: DatabaseSync, owner: string, params: URLSearchParams
     LEFT JOIN follows f ON f.source=j.source AND f.owner=?
     WHERE ${filters.join(" AND ")}`;
   // The default is a title-based ordering, never an assertion of eligibility.
-  const byLevel = `CASE WHEN j.type='Internship' THEN 0
+  const byLevel = `CASE
+    WHEN j.type='Internship' AND (lower(j.title) LIKE '%engineer%' OR lower(j.title) LIKE '%software%'
+      OR lower(j.title) LIKE '%developer%' OR lower(j.title) LIKE '%machine learning%'
+      OR lower(j.title) LIKE '%data scien%') THEN -1
+    WHEN j.type='Internship' THEN 0
     WHEN lower(j.title) LIKE '%manager%' OR lower(j.title) LIKE '%senior%'
       OR lower(j.title) LIKE '%director%' OR lower(j.title) LIKE '%principal%' THEN 3
     WHEN lower(j.title) LIKE '%junior %' OR lower(j.title) LIKE '%new grad%'

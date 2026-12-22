@@ -26,11 +26,13 @@ const employers = [
   greenhouse("coinbase", "Coinbase", "www.coinbase.com"),
   greenhouse("razorpay", "Razorpay", "job-boards.greenhouse.io", "razorpaysoftwareprivatelimited"),
   greenhouse("enterpret", "Enterpret"),
+  greenhouse("karya", "Karya"),
   greenhouse("greenland", "Greenland Investment Management", "job-boards.greenhouse.io", "greenlandinvestmentmanagement"),
   lever("meesho", "Meesho"),
   lever("mindtickle", "Mindtickle"),
   lever("wayground", "Wayground", "Wayground"),
   lever("hevodata", "Hevo Data"),
+  lever("dozee", "Dozee"),
 ];
 
 const watch = process.argv.includes("--watch");

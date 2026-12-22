@@ -117,3 +117,15 @@ test("old job links never switch the application target, and unlisted fields can
   assert.equal(read("mode=unknown&type=unknown").total, 1);
   assert.equal(read("mode=Remote").total, 0);
 });
+
+test("the student feed puts engineering internships first without treating managers as graduates", t => {
+  const { db, read } = setup(t);
+  recordSync(db, employer, { jobs: [
+    { ...job, externalId: "1", title: "Associate Manager", type: "Full-time" },
+    { ...job, externalId: "2", title: "Junior Developer", type: "Full-time" },
+    { ...job, externalId: "3", title: "Sales Intern" },
+    job,
+  ] });
+  assert.deepEqual(read().jobs.map(row => row.title),
+    ["Engineering Intern", "Sales Intern", "Junior Developer", "Associate Manager"]);
+});
