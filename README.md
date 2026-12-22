@@ -1,47 +1,61 @@
 # FirstPing
 
-FirstPing finds jobs and internships in India from Greenhouse and Lever. Subscribe to matching openings, follow companies, save jobs and track applications. The web app and worker share a local SQLite database.
+FirstPing is a free portfolio project for finding internships and early-career jobs in India. Browse listings from Greenhouse and Lever, save roles, follow employers and track applications. A private personal instance can match reviewed CV details and email one morning digest to its owner. There are no paid plans or multi-user email subscriptions.
+
+**Live demo:** [Open FirstPing](https://firstping-pi.vercel.app/)
+
+The public demo is for browsing and tracking. To receive a personal digest, fork the repository or deploy your own copy and configure its private profile and email service.
 
 **Live demo:** [Open FirstPing](https://firstping-pi.vercel.app/)
 
 ## Run locally
 
-Use Node.js 24 or newer. From the project root, run the following commands.
+Use Node.js 24 or newer.
 
 ```sh
 npm ci
+cp .env.example .env.local
 npm run sync
 npm run dev
 ```
 
-Open [FirstPing](http://127.0.0.1:3000). The first successful sync populates the database. No account, API key or database server is required.
+Open [FirstPing](http://127.0.0.1:3000). The default mode is public and does not expose a CV profile. For a private local profile, set `FIRSTPING_MODE=personal` and `FIRSTPING_PERSONAL_KEY` in `.env.local`. Keep the same personal key when reopening the same database.
 
-- Run `npm run sync` again for a fresh snapshot, or `npm run sync -- rubrik wayground` for individual employers. The approved boards and application hosts are in [scripts/sync.ts](scripts/sync.ts).
-- For automatic updates, run `npm run watch:jobs` in another terminal. It syncs immediately, then waits ten minutes between passes. Failing sources retry after 20, 40 and then 60 minutes. Stop with Ctrl+C. Run one worker per database.
-- Open **Last sync** to check each board. A failed sync preserves its existing listings. The open page checks for updates every minute while visible or while desktop notifications are enabled.
-- Use **Guest → Clear my data** before removing cookies if you want to delete your records. The browser holds the guest key. A different browser or hostname will have a separate workspace.
+- Run `npm run sync` to refresh the job catalogue, or `npm run sync -- rubrik wayground` for selected employers.
+- Run `npm run watch:jobs` in another terminal for repeated local checks. It syncs immediately and then waits ten minutes between passes. Stop with Ctrl+C.
+- The default database is `data/firstping.sqlite`. Set `FIRSTPING_DB` to override it. Keep database files and `.env.local` private.
+- Explore, saved jobs, applications and company follows are isolated by a secure browser cookie. Clearing that browser's data removes access to its local activity.
 
-The default database is `data/firstping.sqlite`. Set `FIRSTPING_DB` to the same writable path for the web app and sync process to override it. Keep the database and its journal files private. This version needs persistent local disk and a stable browser cookie. A verified delivery address does not provide account recovery.
+## Private CV profile
 
-## Subscribe to matching jobs
+Open **My CV profile** in personal mode. FirstPing can parse text-based PDF, DOCX and TXT files in the browser. It never uploads the original CV. Review the suggested roles, skills and graduation year, then add location, job type, work mode and experience preferences. Only the reviewed fields are saved to the private database.
 
-1. Open [Job alerts](http://127.0.0.1:3000/alerts) or choose **Get job alerts** on Explore.
-2. Choose an optional text-based PDF, DOCX or UTF-8 TXT CV up to 5 MB. The browser reads it locally. Edit the suggested roles, skills and graduation year, or enter them manually. Scans and encrypted PDFs require manual entry.
-3. Choose instant updates, a daily time and time zone, or both. Use **Preview matches** to check real listings before saving. Preview transfers the fields for evaluation. The file and its raw text stay in the browser.
-4. Choose **Subscribe**. One editable subscription belongs to this browser. Existing jobs remain under **Current matches**. Explore all results with **My matches**. New discoveries appear in **Inbox**. Optional desktop notifications work while the page is open and the browser allows them.
-5. Keep `npm run watch:jobs` running for automatic checks. Jobs are polled about every ten minutes, with digest and email processing every minute between passes. Instant means after discovery. Sleeping or stopping the machine interrupts delivery. Pausing, changing criteria or resuming starts a new window and cancels outstanding deliveries. **Delete alert** removes preferences, contact and inbox history.
+Preview shows current matches. The daily email includes matching roles first discovered after the profile is saved. A role must match a selected role and, when supplied, at least one skill. Missing employer details are treated as unknown, not as proof of eligibility. Check requirements and apply on the employer's own page.
 
-Roles match titles. If both roles and skills are present, at least one of each must match. Exact location, type and mode filters require known metadata. Early-career mode excludes senior titles and recognized experience requirements above two years. Rules can miss unusual wording and cannot guarantee eligibility. Check the employer’s original requirements.
+The owner verifies one email address before saving the profile. The email contains the employer, role, location, match explanation and official application link. Empty digests are skipped. Unsubscribe removes the verified address and cancels pending sends. Provider acceptance does not prove inbox delivery.
 
-## Optional email
+## Email setup
 
-In-app alerts work without an email service. To enable email delivery, configure the variables from [.env.example](.env.example) in the ignored `.env.local` for both processes. Use a Resend key, a sender on a verified domain and the application's public HTTPS origin. A reachable unsubscribe page is required. Restart both processes after configuration. Never commit keys.
+Email is optional until the private instance is configured. In Resend, create an API key and verify a sender domain. Add these values to `.env.local` for local use or to the private Vercel project's encrypted environment variables:
 
-A six-digit code verifies the recipient before opt-in. Removing the address stops queued email. The unsubscribe link opens a confirmation that removes the email address while preserving in-app alerts. Provider acceptance is distinct from receipt. The local build has no bounce webhook or mail deliverability monitoring. Do not expose the development server publicly.
+```dotenv
+RESEND_API_KEY=
+FIRSTPING_FROM=FirstPing <alerts@your-verified-domain.example>
+FIRSTPING_URL=https://your-private-firstping-domain.example
+```
 
-## Hosted deployment
+Never commit the key or paste it into the repository. A sender on a verified domain is needed for normal delivery. After configuration, restart the local server or redeploy the private Vercel project, then verify the recipient from **My CV profile**.
 
-The hosted app uses the private `firstping` schema in Supabase Postgres. The Vercel server connection uses Supabase's shared transaction pooler, a dedicated `firstping_app` login and the Supabase Root 2021 CA for certificate verification; the browser never receives database credentials. While a visitor uses the site, a server-side refresh checks all employer boards about every ten minutes and processes matching subscriptions. Visiting again starts a refresh when the last one is stale. The Hobby deployment does not sync while nobody is visiting. Vercel sign-in protection remains enabled, so visitors need access to the Vercel project. Email remains unavailable until a verified sender and Resend key are configured.
+## Vercel and Supabase
+
+The repository supports separate deployments from the same code:
+
+- **Public demo** — `FIRSTPING_MODE=public`. Visitors can browse and track jobs. The route and server actions for personal CV and email preferences are disabled. The public database login can read job listings and write visitor tracking, but it has no grants on profile, contact, digest or verification tables.
+- **Personal instance** — `FIRSTPING_MODE=personal`, `FIRSTPING_PERSONAL_KEY` set, and Vercel Authentication enabled. The owner configures their recipient and Resend sender privately. The browser never receives database credentials.
+
+For hosted storage, apply all SQL migrations in `supabase/migrations/` to your own Supabase project. Use the transaction pooler URL for `DATABASE_URL`; the private app and public demo should use separate database logins. The personal runtime uses `firstping_app`. The public demo uses `firstping_public`. The migration creates the public role and limits its table grants.
+
+Vercel's private scheduled function checks profile delivery hourly. It refreshes employer boards no more than once per six hours, collects new matches and sends the digest around the selected local time. On Hobby, scheduled calls may arrive up to 15 minutes late. The public deployment receives the same schedule definition but exits before opening the database; it never sends personal email. A local `watch:jobs` process can provide repeated local checks while it is running.
 
 ## Checks
 
@@ -52,6 +66,4 @@ npm run build
 npm run test:browser
 ```
 
-Unit tests use mocked feeds, a simulated email provider and in-memory SQLite. The browser check requires Google Chrome and free loopback port 3189. It starts a production server with a disposable database, synthetic CVs and email disabled, then runs axe checks on key screens. To run the production build on loopback after building, use `npm start` with the development server stopped.
-
-See the [build brief](research/BUILD_BRIEF.md) for scope, validation and remaining work, and [company icons](research/company-icons.md) for asset sources.
+The automated browser check uses synthetic listings and local SQLite. It does not send email.

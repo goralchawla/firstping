@@ -8,6 +8,10 @@
 **Initial market:** India  
 **Platform:** Responsive web application
 
+## Current scope decision — 22 December 2026
+
+The founder has changed FirstPing from a startup concept into a free personal portfolio project. This decision supersedes commercial, multi-user email-subscription, billing and paid-plan requirements elsewhere in this draft. The owner's private instance keeps the CV-matched job discovery and daily email workflow. A separate public demo supports browsing and visitor job tracking, with no access to the owner's CV profile or email data. Anyone can fork the public repository and configure a private instance for their own email. Existing discovery, saved jobs, company follows, application tracking and job-matching requirements remain in scope.
+
 ## 1. Executive summary
 
 FirstPing is a personalized career discovery platform for students, fresh graduates and job seekers. It monitors supported employer career pages and job feeds, identifies newly available opportunities, matches them against user preferences and qualifications, and delivers timely notifications with direct application links.
