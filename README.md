@@ -39,7 +39,7 @@ A six-digit code verifies the recipient before opt-in. Removing the address stop
 
 ## Hosted deployment
 
-The hosted app uses the private `firstping` schema in Supabase Postgres. Set `DATABASE_URL` to the Supabase shared pooler's transaction-mode connection string with SSL required. The database login is a dedicated `firstping_app` role; the browser never receives database credentials. A protected Vercel route syncs the employer feeds and processes alerts. Set `CRON_SECRET` in Vercel and schedule `/api/cron/sync`. Vercel Hobby permits this schedule every 15 minutes, so new listings and in-app alerts can arrive on that interval rather than the faster local worker interval. Email remains unavailable until a verified sender and Resend key are configured.
+The hosted app uses the private `firstping` schema in Supabase Postgres. Set `DATABASE_URL` to the Supabase shared pooler's transaction-mode connection string with SSL required. The database login is a dedicated `firstping_app` role; the browser never receives database credentials. A protected Vercel route syncs the employer feeds and processes alerts. Supabase's database scheduler calls `/api/cron/sync` every 15 minutes through `pg_cron` and `pg_net`. `CRON_SECRET` and Vercel's deployment protection bypass secret stay in Supabase Vault. Vercel sign-in protection remains enabled for the hosted site. Email remains unavailable until a verified sender and Resend key are configured.
 
 ## Checks
 
