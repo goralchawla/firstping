@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { Database } from "./db.ts";
 import type { Listing } from "./feeds.ts";
 import { currentMatches, subscription } from "./alerts.ts";
 
@@ -20,17 +20,17 @@ export type Job = Omit<Listing, "externalId" | "description" | "url"> & {
 
 export type Details = Job & Pick<Listing, "description" | "url">;
 
-export function catalog(db: DatabaseSync, owner: string, params: URLSearchParams) {
-  const companies = db.prepare(`
-    SELECT s.id, s.company, s.provider, s.lastSuccess, s.error, count(j.id) AS openings,
-           f.owner IS NOT NULL AS following
+export async function catalog(db: Database, owner: string, params: URLSearchParams) {
+  const companies = (await db.prepare(`
+    SELECT s.id, s.company, s.provider, s."lastSuccess", s.error, count(j.id) AS openings,
+           CASE WHEN f.owner IS NOT NULL THEN 1 ELSE 0 END AS following
     FROM sources s LEFT JOIN jobs j ON j.source=s.id AND j.active=1
     LEFT JOIN follows f ON f.source=s.id AND f.owner=?
-    GROUP BY s.id ORDER BY s.company COLLATE NOCASE
-  `).all(owner).map(row => ({ ...row })) as Company[];
+    GROUP BY s.id, f.owner ORDER BY lower(s.company)
+  `).all(owner)).map(row => ({ ...row })) as Company[];
 
-  const locations = db.prepare("SELECT DISTINCT location FROM jobs")
-    .all().flatMap(r => String(r.location).split(", "));
+  const locations = (await db.prepare("SELECT DISTINCT location FROM jobs")
+    .all()).flatMap(r => String(r.location).split(", "));
 
   const get = (key: string) => params.get(key)?.trim() ?? "";
   const view = views.find(v => v === get("view")) ?? "explore";
@@ -41,10 +41,10 @@ export function catalog(db: DatabaseSync, owner: string, params: URLSearchParams
   else filters.push("j.active=1");
   if (view === "watchlist") filters.push("f.source IS NOT NULL");
   if (view === "explore" && get("matches") === "1") {
-    const sub = subscription(db, owner);
-    const ids = sub ? Array.from(currentMatches(db, sub.settings), job => job.id) : [];
-    filters.push("j.id IN (SELECT value FROM json_each(?))");
-    values.push(JSON.stringify(ids));
+    const sub = await subscription(db, owner);
+    const ids = sub ? (await currentMatches(db, sub.settings)).map(job => job.id) : [];
+    filters.push(ids.length ? "j.id IN (" + ids.map(() => "?").join(",") + ")" : "1=0");
+    values.push(...ids.map(String));
   }
 
   if (get("q")) {
@@ -64,7 +64,7 @@ export function catalog(db: DatabaseSync, owner: string, params: URLSearchParams
     }
   }
   if (["1", "7", "30"].includes(get("days"))) {
-    filters.push("j.publishedAt>=?");
+    filters.push("j.\"publishedAt\">=?");
     values.push(new Date(Date.now() - Number(get("days")) * 86400000).toISOString());
   }
 
@@ -86,32 +86,32 @@ export function catalog(db: DatabaseSync, owner: string, params: URLSearchParams
       OR lower(j.title) LIKE '%entry level%' OR lower(j.title) LIKE '%trainee%'
       OR lower(j.title) LIKE '%engineer i' OR lower(j.title) LIKE '%sde i'
       OR lower(j.title) LIKE 'associate %' THEN 1 ELSE 2 END,
-    coalesce(j.publishedAt, j.firstSeen) DESC`;
-  const defaultOrder = view === "saved" ? "b.savedAt DESC"
-    : view === "applications" ? "a.updatedAt DESC" : byLevel;
-  const order = get("sort") === "posted" ? "j.publishedAt DESC"
-    : get("sort") === "found" ? "j.firstSeen DESC" : defaultOrder;
+    coalesce(j."publishedAt", j."firstSeen") DESC`;
+  const defaultOrder = view === "saved" ? `b."savedAt" DESC`
+    : view === "applications" ? `a."updatedAt" DESC` : byLevel;
+  const order = get("sort") === "posted" ? `j."publishedAt" DESC NULLS LAST`
+    : get("sort") === "found" ? `j."firstSeen" DESC` : defaultOrder;
   // A sync or a stage change can move the selected job to a different page.
   const id = Number(get("job"));
-  const counts = db.prepare(`
+  const counts = (await db.prepare(`
     SELECT count(*) AS total, max(CASE WHEN id=? THEN position END) AS position
     FROM (SELECT j.id, row_number() OVER (ORDER BY ${order}, j.id DESC) AS position ${from})
-  `).get(Number.isSafeInteger(id) ? id : 0, ...values)!;
+  `).get(Number.isSafeInteger(id) ? id : 0, ...values))!;
   const total = Number(counts.total);
   const pages = Math.ceil(total / pageSize);
   const requested = Math.floor(Number(get("page"))) || 1;
   const page = counts.position ? Math.ceil(Number(counts.position) / pageSize)
     : Math.max(1, Math.min(pages, requested));
-  const jobs = db.prepare(`
-    SELECT j.id, j.source, j.title, j.location, j.mode, j.type, j.publishedAt, j.firstSeen,
-           j.lastSeen, j.active, s.company, b.job IS NOT NULL AS saved, a.stage
+  const jobs = await db.prepare(`
+    SELECT j.id, j.source, j.title, j.location, j.mode, j.type, j."publishedAt", j."firstSeen",
+           j."lastSeen", j.active, s.company, CASE WHEN b.job IS NOT NULL THEN 1 ELSE 0 END AS saved, a.stage
     ${from} ORDER BY ${order}, j.id DESC LIMIT ? OFFSET ?
   `).all(...values, pageSize, (page - 1) * pageSize) as Job[];
 
   const selected = jobs.find(j => j.id === id);
   const job = get("job") ? selected : jobs[0];
   const details = job && {
-    ...job, ...db.prepare("SELECT description, url FROM jobs WHERE id=?").get(job.id),
+    ...job, ...await db.prepare("SELECT description, url FROM jobs WHERE id=?").get(job.id),
   } as Details | undefined;
   return {
     companies, locations: [...new Set(locations)].sort(), view, jobs, details,
@@ -125,7 +125,7 @@ export type Change =
   | { action: "track"; id: number; stage: Stage | null }
   | { action: "clear" };
 
-export function change(db: DatabaseSync, owner: string, input: Change) {
+export async function change(db: Database, owner: string, input: Change) {
   if (!owner) throw new Error("Missing session");
   if (input.action === "save" || input.action === "track") {
     if (!Number.isSafeInteger(input.id) || input.id < 1) throw new Error("Invalid job");
@@ -137,33 +137,28 @@ export function change(db: DatabaseSync, owner: string, input: Change) {
   const now = new Date().toISOString();
   switch (input.action) {
     case "save":
-      if (input.enabled) db.prepare("INSERT OR IGNORE INTO bookmarks VALUES (?, ?, ?)").run(owner, input.id, now);
-      else db.prepare("DELETE FROM bookmarks WHERE owner=? AND job=?").run(owner, input.id);
+      if (input.enabled) await db.prepare("INSERT INTO bookmarks VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(owner, input.id, now);
+      else await db.prepare("DELETE FROM bookmarks WHERE owner=? AND job=?").run(owner, input.id);
       break;
     case "follow":
-      if (input.enabled) db.prepare("INSERT OR IGNORE INTO follows VALUES (?, ?)").run(owner, input.id);
-      else db.prepare("DELETE FROM follows WHERE owner=? AND source=?").run(owner, input.id);
+      if (input.enabled) await db.prepare("INSERT INTO follows VALUES (?, ?) ON CONFLICT DO NOTHING").run(owner, input.id);
+      else await db.prepare("DELETE FROM follows WHERE owner=? AND source=?").run(owner, input.id);
       break;
     case "track":
       if (input.stage === null) {
-        db.prepare("DELETE FROM applications WHERE owner=? AND job=?").run(owner, input.id);
+        await db.prepare("DELETE FROM applications WHERE owner=? AND job=?").run(owner, input.id);
       } else if (stages.includes(input.stage)) {
-        db.prepare(`INSERT INTO applications VALUES (?, ?, ?, ?)
-          ON CONFLICT(owner, job) DO UPDATE SET stage=excluded.stage, updatedAt=excluded.updatedAt`)
+        await db.prepare(`INSERT INTO applications VALUES (?, ?, ?, ?)
+          ON CONFLICT(owner, job) DO UPDATE SET stage=excluded.stage, "updatedAt"=excluded."updatedAt"`)
           .run(owner, input.id, input.stage, now);
       } else throw new Error("Invalid stage");
       break;
     case "clear":
-      db.exec("BEGIN IMMEDIATE");
-      try {
+      await db.transaction(async db => {
         for (const table of ["bookmarks", "applications", "follows", "subscriptions", "email_contacts"]) {
-          db.prepare(`DELETE FROM ${table} WHERE owner=?`).run(owner);
+          await db.prepare(`DELETE FROM ${table} WHERE owner=?`).run(owner);
         }
-        db.exec("COMMIT");
-      } catch (error) {
-        db.exec("ROLLBACK");
-        throw error;
-      }
+      });
       break;
     default: throw new Error("Invalid action");
   }

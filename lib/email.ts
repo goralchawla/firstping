@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
-import type { DatabaseSync } from "node:sqlite";
+import type { Database } from "./db.ts";
 
 export const emailSchema = `
   CREATE TABLE IF NOT EXISTS email_contacts (
@@ -7,14 +7,14 @@ export const emailSchema = `
     email TEXT NOT NULL,
     verified INTEGER NOT NULL DEFAULT 0,
     token TEXT UNIQUE,
-    codeHash BLOB,
-    requestedAt INTEGER,
+    "codeHash" BLOB,
+    "requestedAt" INTEGER,
     attempts INTEGER NOT NULL DEFAULT 0
   ) STRICT;
   CREATE TABLE IF NOT EXISTS email_requests (
-    guestHash BLOB NOT NULL,
-    addressHash BLOB NOT NULL,
-    sentAt INTEGER NOT NULL
+    "guestHash" BLOB NOT NULL,
+    "addressHash" BLOB NOT NULL,
+    "sentAt" INTEGER NOT NULL
   ) STRICT;
 `;
 
@@ -74,84 +74,86 @@ function hash(...parts: (string | number)[]) {
     .update(JSON.stringify(["firstping/verification", ...parts])).digest();
 }
 
-export function emailStatus(db: DatabaseSync, owner: string) {
-  const row = db.prepare(`
+export async function emailStatus(db: Database, owner: string) {
+  const row = await db.prepare(`
     SELECT email, verified FROM email_contacts
-    WHERE owner=? AND (verified=1 OR (codeHash IS NOT NULL AND requestedAt>? AND attempts<?))
+    WHERE owner=? AND (verified=1 OR ("codeHash" IS NOT NULL AND "requestedAt">? AND attempts<?))
   `).get(owner, Date.now() - lifetime, maxAttempts);
   return { email: String(row?.email ?? ""), verified: row?.verified === 1, pending: row?.verified === 0 };
 }
 
-export async function requestCode(db: DatabaseSync, owner: string, email: string): Promise<void> {
+export async function requestCode(db: Database, owner: string, email: string): Promise<void> {
   requireEmail();
   email = typeof email === "string" ? email.trim() : "";
   if (!owner || !mailbox(email)) throw new Error("Enter a valid email address.");
   const now = Date.now();
-  db.prepare("DELETE FROM email_contacts WHERE verified=0 AND requestedAt<=?").run(now - lifetime);
-  db.prepare("DELETE FROM email_requests WHERE sentAt<=?").run(now - 60 * minute);
-  // Atomically reserve one send per minute and at most five per hour, across guest changes.
-  const reserved = db.prepare(`
-    INSERT INTO email_requests
-    SELECT $guest, $address, $now FROM (
-      SELECT count(*) AS n, max(sentAt) AS last FROM email_requests
-      WHERE guestHash=$guest OR addressHash=$address
-    ) WHERE n<5 AND (last IS NULL OR last<=$now-60000)
-  `).run({ guest: hash("guest", owner), address: hash("address", email.toLowerCase()), now });
-  if (!reserved.changes) throw new Error("Too many code requests. Wait a while before trying again.");
-
   const code = String(randomInt(100000, 1000000));
   const digest = hash("code", owner, email, now, code);
-  // Reserve the row before sending. A concurrent removal must never recreate a contact.
-  db.prepare(`
-    INSERT INTO email_contacts (owner,email,requestedAt) VALUES (?,?,?)
-    ON CONFLICT(owner) DO UPDATE SET requestedAt=excluded.requestedAt, codeHash=NULL
-  `).run(owner, email, now);
+  await db.transaction(async tx => {
+    await tx.prepare("DELETE FROM email_contacts WHERE verified=0 AND \"requestedAt\"<=?").run(now - lifetime);
+    await tx.prepare("DELETE FROM email_requests WHERE \"sentAt\"<=?").run(now - 60 * minute);
+    // Atomically reserve one send per minute and at most five per hour, across guest changes.
+    const reserved = await tx.prepare(`
+      INSERT INTO email_requests
+      SELECT ?, ?, ? FROM (
+        SELECT count(*) AS n, max("sentAt") AS last FROM email_requests
+        WHERE "guestHash"=? OR "addressHash"=?
+      ) WHERE n<5 AND (last IS NULL OR last<=?-60000)
+    `).run(hash("guest", owner), hash("address", email.toLowerCase()), now, hash("guest", owner), hash("address", email.toLowerCase()), now);
+    if (!reserved.changes) throw new Error("Too many code requests. Wait a while before trying again.");
+
+    // Reserve the row before sending. A concurrent removal must never recreate a contact.
+    await tx.prepare(`
+      INSERT INTO email_contacts (owner,email,"requestedAt") VALUES (?,?,?)
+      ON CONFLICT(owner) DO UPDATE SET "requestedAt"=excluded."requestedAt", "codeHash"=NULL
+    `).run(owner, email, now);
+  });
   try {
     await sendEmail(email, "Verify your FirstPing email",
       `Your FirstPing verification code is ${code}. It expires in 10 minutes.\n\nIf you didn't request it, ignore this email.`,
       "verify/" + randomBytes(16).toString("hex"));
   } catch (error) {
-    db.prepare("DELETE FROM email_contacts WHERE owner=? AND requestedAt=? AND verified=0").run(owner, now);
+    await db.prepare("DELETE FROM email_contacts WHERE owner=? AND \"requestedAt\"=? AND verified=0").run(owner, now);
     throw error;
   }
-  const saved = db.prepare(`
-    UPDATE email_contacts SET email=?, verified=0, token=NULL, codeHash=?, attempts=0
-    WHERE owner=? AND requestedAt=?
+  const saved = await db.prepare(`
+    UPDATE email_contacts SET email=?, verified=0, token=NULL, "codeHash"=?, attempts=0
+    WHERE owner=? AND "requestedAt"=?
   `).run(email, digest, owner, now);
   if (!saved.changes) throw new Error("This verification request was cancelled.");
 }
 
-export function verifyCode(db: DatabaseSync, owner: string, code: string): void {
+export async function verifyCode(db: Database, owner: string, code: string): Promise<void> {
   requireEmail();
   const invalid = new Error("Incorrect or expired code. Check your email or request a new code.");
   if (!owner || typeof code !== "string" || !/^\d{6}$/.test(code.trim())) throw invalid;
-  const pending = db.prepare(`
+  const pending = await db.prepare(`
     UPDATE email_contacts SET attempts=attempts+1
-    WHERE owner=? AND verified=0 AND codeHash IS NOT NULL AND requestedAt>? AND attempts<?
-    RETURNING email, codeHash, requestedAt
+    WHERE owner=? AND verified=0 AND "codeHash" IS NOT NULL AND "requestedAt">? AND attempts<?
+    RETURNING email, "codeHash", "requestedAt"
   `).get(owner, Date.now() - lifetime, maxAttempts);
   if (!pending) throw invalid;
   const expected = hash("code", owner, String(pending.email), Number(pending.requestedAt), code.trim());
   if (!timingSafeEqual(expected, pending.codeHash as Uint8Array)) throw invalid;
-  const result = db.prepare(`
-    UPDATE email_contacts SET verified=1, token=?, codeHash=NULL, requestedAt=NULL, attempts=0
-    WHERE owner=? AND codeHash=?
+  const result = await db.prepare(`
+    UPDATE email_contacts SET verified=1, token=?, "codeHash"=NULL, "requestedAt"=NULL, attempts=0
+    WHERE owner=? AND "codeHash"=?
   `).run(randomBytes(32).toString("hex"), owner, expected);
   if (!result.changes) throw invalid;
 }
 
-export function unsubscribeToken(db: DatabaseSync, owner: string): string {
-  const row = db.prepare("SELECT token FROM email_contacts WHERE owner=? AND verified=1").get(owner);
+export async function unsubscribeToken(db: Database, owner: string): Promise<string> {
+  const row = await db.prepare("SELECT token FROM email_contacts WHERE owner=? AND verified=1").get(owner);
   if (!row?.token) throw new PermanentEmailError("Verify your email address first.");
   return String(row.token);
 }
 
-export function unsubscribe(db: DatabaseSync, token: string): void {
+export async function unsubscribe(db: Database, token: string): Promise<void> {
   if (typeof token === "string" && /^[a-f0-9]{64}$/.test(token)) {
-    db.prepare("DELETE FROM email_contacts WHERE token=?").run(token);
+    await db.prepare("DELETE FROM email_contacts WHERE token=?").run(token);
   }
 }
 
-export function removeEmail(db: DatabaseSync, owner: string): void {
-  db.prepare("DELETE FROM email_contacts WHERE owner=?").run(owner);
+export async function removeEmail(db: Database, owner: string): Promise<void> {
+  await db.prepare("DELETE FROM email_contacts WHERE owner=?").run(owner);
 }

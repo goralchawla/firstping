@@ -42,7 +42,7 @@ test("guest job alerts from setup through delivery and pause", { timeout: 60_000
     await browser?.close();
     server.kill();
     await exited;
-    db.close();
+    (await db.close());
     rmSync(dir, { recursive: true, force: true });
   });
   await Promise.race([
@@ -51,7 +51,7 @@ test("guest job alerts from setup through delivery and pause", { timeout: 60_000
   ]);
 
   const old = job("existing", "Software Engineer Intern, Search");
-  recordSync(db, company, { jobs: [old] });
+  (await recordSync(db, company, { jobs: [old] }));
   browser = await chromium.launch({ channel: "chrome", headless: true });
   const page = await browser.newPage();
   page.setDefaultTimeout(8000);
@@ -79,20 +79,20 @@ test("guest job alerts from setup through delivery and pause", { timeout: 60_000
   await page.getByRole("button", { name: "Subscribe", exact: true }).click();
   await page.getByText("Alert active", { exact: true }).first().waitFor();
   assert.ok(!posts.join("").includes("Asha Example"), "The name on the CV must stay local");
-  const { owner } = db.prepare("SELECT owner FROM subscriptions").get();
-  collect(db);
-  assert.deepEqual(inbox(db, owner), [], "existing roles must stay out of new alerts");
+  const { owner } = (await db.prepare("SELECT owner FROM subscriptions").get());
+  (await collect(db));
+  assert.deepEqual((await inbox(db, owner)), [], "existing roles must stay out of new alerts");
 
   const match = job("new", "Software Engineer Intern, Payments");
   const other = job("unrelated", "Product Designer Intern");
-  recordSync(db, company, { jobs: [old, match, other] });
-  collect(db);
+  (await recordSync(db, company, { jobs: [old, match, other] }));
+  (await collect(db));
   await page.reload();
   await page.locator(".batch").getByText(match.title, { exact: true }).waitFor();
   violations.push(...await audit(page));
   assert.equal(await page.getByText(other.title, { exact: true }).count(), 0);
-  const alerted = () => inbox(db, owner).flatMap(batch => batch.jobs.map(role => role.title));
-  assert.deepEqual(alerted(), [match.title]);
+  const alerted = async () => (await inbox(db, owner)).flatMap(batch => batch.jobs.map(role => role.title));
+  assert.deepEqual((await alerted()), [match.title]);
   await page.getByRole("button", { name: "Mark all as read" }).click();
   await page.locator(".badge").waitFor({ state: "hidden" });
   await page.getByRole("link", { name: "Explore all" }).click();
@@ -114,17 +114,17 @@ test("guest job alerts from setup through delivery and pause", { timeout: 60_000
   const pause = page.getByRole("button", { name: "Pause alerts", exact: true });
   await pause.click();
   await pause.waitFor({ state: "hidden" });
-  assert.equal(subscription(db, owner).active, false);
+  assert.equal((await subscription(db, owner)).active, false);
   const later = job("later", "Software Engineer Intern, Platform");
-  recordSync(db, company, { jobs: [old, match, other, later] });
-  collect(db);
-  assert.deepEqual(alerted(), [match.title]);
+  (await recordSync(db, company, { jobs: [old, match, other, later] }));
+  (await collect(db));
+  assert.deepEqual((await alerted()), [match.title]);
   await page.getByRole("button", { name: "Resume alerts" }).click();
   await pause.waitFor();
   await page.getByRole("button", { name: "Delete alert" }).click();
   await page.getByRole("button", { name: "Confirm deletion" }).click();
   await page.getByRole("button", { name: "Subscribe", exact: true }).waitFor();
-  assert.equal(subscription(db, owner), null);
-  assert.deepEqual(alerted(), []);
+  assert.equal((await subscription(db, owner)), null);
+  assert.deepEqual((await alerted()), []);
   assert.deepEqual(violations, []);
 });

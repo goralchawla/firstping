@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { sqliteDatabase, postgresDatabase, type Database } from "./db.ts";
 import type { Listing, Source } from "./feeds.ts";
 import { alertSchema } from "./alerts.ts";
 import { emailSchema } from "./email.ts";
@@ -59,51 +60,46 @@ export function openDatabase(file = process.env.FIRSTPING_DB ?? "data/firstping.
     ${emailSchema}
     ${alertSchema}
   `);
-  return db;
+  return sqliteDatabase(db);
 }
 
-let connection: DatabaseSync;
+let connection: Database;
 export function database() {
-  return connection ??= openDatabase();
+  return connection ??= process.env.DATABASE_URL ? postgresDatabase() : openDatabase();
 }
 
 export type Employer = Source & { id: string; company: string };
 
-export function recordSync(
-  db: DatabaseSync, source: Employer,
+export async function recordSync(
+  db: Database, source: Employer,
   result: { jobs: Listing[] } | { error: string }, checkedAt = new Date().toISOString(),
 ) {
-  db.exec("BEGIN IMMEDIATE");
-  try {
+  await db.transaction(async db => {
     const { id, company, provider, board } = source;
-    db.prepare(`
-      INSERT INTO sources (id, company, provider, board, checkedAt, lastSuccess, error)
+    await db.prepare(`
+      INSERT INTO sources (id, company, provider, board, "checkedAt", "lastSuccess", error)
       VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET company=excluded.company, checkedAt=excluded.checkedAt,
-        lastSuccess=COALESCE(excluded.lastSuccess, lastSuccess), error=excluded.error
+      ON CONFLICT(id) DO UPDATE SET company=excluded.company, "checkedAt"=excluded."checkedAt",
+        "lastSuccess"=COALESCE(excluded."lastSuccess", sources."lastSuccess"), error=excluded.error
     `).run(id, company, provider, board, checkedAt,
       "jobs" in result ? checkedAt : null, "error" in result ? result.error : null);
 
     // Reconcile a complete snapshot atomically. A failure only updates source health.
     if ("jobs" in result) {
-      db.prepare("UPDATE jobs SET active=0 WHERE source=? AND active=1").run(id);
+      await db.prepare("UPDATE jobs SET active=0 WHERE source=? AND active=1").run(id);
       const put = db.prepare(`
-        INSERT INTO jobs (source, externalId, title, location, mode, type, publishedAt,
-                          url, description, firstSeen, lastSeen)
+        INSERT INTO jobs (source, "externalId", title, location, mode, type, "publishedAt",
+                          url, description, "firstSeen", "lastSeen")
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(source, externalId) DO UPDATE SET
+        ON CONFLICT(source, "externalId") DO UPDATE SET
           title=excluded.title, location=excluded.location, mode=excluded.mode,
-          type=excluded.type, publishedAt=excluded.publishedAt, url=excluded.url,
-          description=excluded.description, lastSeen=excluded.lastSeen, active=1
+          type=excluded.type, "publishedAt"=excluded."publishedAt", url=excluded.url,
+          description=excluded.description, "lastSeen"=excluded."lastSeen", active=1
       `);
       for (const job of result.jobs) {
-        put.run(id, job.externalId, job.title, job.location, job.mode, job.type,
+        await put.run(id, job.externalId, job.title, job.location, job.mode, job.type,
           job.publishedAt, job.url, job.description, checkedAt, checkedAt);
       }
     }
-    db.exec("COMMIT");
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
+  });
 }

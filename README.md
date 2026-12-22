@@ -37,6 +37,10 @@ In-app alerts work without an email service. To enable email delivery, configure
 
 A six-digit code verifies the recipient before opt-in. Removing the address stops queued email. The unsubscribe link opens a confirmation that removes the email address while preserving in-app alerts. Provider acceptance is distinct from receipt. The local build has no bounce webhook or mail deliverability monitoring. Do not expose the development server publicly.
 
+## Hosted deployment
+
+The hosted app uses the private `firstping` schema in Supabase Postgres. Set `DATABASE_URL` to the Supabase shared pooler's transaction-mode connection string with SSL required. The database login is a dedicated `firstping_app` role; the browser never receives database credentials. A protected Vercel route syncs the employer feeds and processes alerts. Set `CRON_SECRET` in Vercel and schedule `/api/cron/sync`. Vercel Hobby permits this schedule every 15 minutes, so new listings and in-app alerts can arrive on that interval rather than the faster local worker interval. Email remains unavailable until a verified sender and Resend key are configured.
+
 ## Checks
 
 ```sh

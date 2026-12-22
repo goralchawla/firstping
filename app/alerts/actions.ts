@@ -14,29 +14,29 @@ type Command =
 export async function manage(input: Command) {
   const db = database();
   try {
-    if (input.action === "preview") return { preview: preview(db, input.settings) };
+    if (input.action === "preview") return { preview: await preview(db, input.settings) };
     const owner = await guest(true);
     switch (input.action) {
       case "subscribe":
-        saveSubscription(db, owner, input.settings);
+        await saveSubscription(db, owner, input.settings);
         break;
       case "pause":
       case "resume": {
-        const current = subscription(db, owner);
+        const current = await subscription(db, owner);
         if (!current) throw new Error("Set up an alert first.");
-        saveSubscription(db, owner, current.settings, input.action === "resume");
+        await saveSubscription(db, owner, current.settings, input.action === "resume");
         break;
       }
       case "read":
-        db.prepare("UPDATE batches SET seen=1 WHERE owner=?").run(owner);
+        await db.prepare("UPDATE batches SET seen=1 WHERE owner=?").run(owner);
         break;
       case "remove":
-        db.prepare("DELETE FROM subscriptions WHERE owner=?").run(owner);
-        removeEmail(db, owner);
+        await db.prepare("DELETE FROM subscriptions WHERE owner=?").run(owner);
+        await removeEmail(db, owner);
         break;
-      case "disconnect": removeEmail(db, owner); break;
+      case "disconnect": await removeEmail(db, owner); break;
       case "request": await requestCode(db, owner, input.value); break;
-      case "verify": verifyCode(db, owner, input.value); break;
+      case "verify": await verifyCode(db, owner, input.value); break;
       default: throw new Error("Unknown alert action.");
     }
     revalidatePath("/", "layout");
@@ -48,6 +48,6 @@ export async function manage(input: Command) {
 }
 
 export async function optOut(token: string) {
-  unsubscribe(database(), token);
+  await unsubscribe(database(), token);
   revalidatePath("/", "layout");
 }

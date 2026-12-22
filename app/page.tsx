@@ -129,9 +129,9 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
     if (typeof value === "string" && value) params.set(key, value);
   }
   const owner = await guest();
-  const alert = subscription(database(), owner);
+  const alert = await subscription(database(), owner);
   const { companies, locations, view, jobs, details, total, page, pages, showDetails } =
-    catalog(database(), owner, params);
+    await catalog(database(), owner, params);
   const section = sections[view];
   const lastSync = companies.map(c => c.lastSuccess || "").sort().at(-1);
   const sync = companies.some(c => c.error) ? "Sync issues" : lastSync ? "Last sync " + age(lastSync) : "No sources";
@@ -148,7 +148,7 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
   }
 
   return <>
-    <Header view={view} count={unread(database(), owner)}/>
+    <Header view={view} count={await unread(database(), owner)}/>
     <main className={`wrap ${showDetails ? "chosen" : ""}`}>
       <div className="page-title">
         <h1>{personal ? "My matches" : section.title}</h1>

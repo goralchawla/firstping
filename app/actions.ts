@@ -8,7 +8,7 @@ import { guest } from "./session";
 
 export async function update(input: Change) {
   const owner = await guest(true);
-  change(database(), owner, input);
+  await change(database(), owner, input);
   if (input.action === "clear") (await cookies()).delete("fp-guest");
   revalidatePath("/");
 }
