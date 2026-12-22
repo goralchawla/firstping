@@ -90,9 +90,6 @@ function transactionDatabase(client: PoolClient): Database {
 export function postgresDatabase(): Database {
   const transaction = <T>(action: (db: Database) => Promise<T>) =>
     withPostgres(async client => {
-      // Serialize writes across the application and scheduled worker. Database
-      // transactions are short and never wrap HTTP calls to employer boards.
-      await client.query("SELECT pg_advisory_xact_lock(417239161)");
       return action(transactionDatabase(client));
     });
   return {
