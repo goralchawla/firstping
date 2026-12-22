@@ -11,6 +11,7 @@ import { Companies, CopyLink, Employer, Filters, Logo, Save, Sort, Track } from 
 import { Header, sections, home } from "./header";
 import { subscription, unread } from "../lib/alerts";
 import { matchJob, type Criteria } from "../lib/matching";
+import { scheduleHostedSync } from "../lib/hosted-sync";
 
 function age(iso: string) {
   const minutes = Math.floor((Date.now() - Date.parse(iso)) / 60000);
@@ -124,6 +125,7 @@ function Empty({ view, filtered, hasSources }: { view: View; filtered: boolean; 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 export default async function Page({ searchParams }: { searchParams: SearchParams }) {
+  scheduleHostedSync();
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(await searchParams)) {
     if (typeof value === "string" && value) params.set(key, value);

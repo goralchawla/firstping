@@ -12,7 +12,7 @@ import { manage } from "./actions";
 type Props = {
   current: Subscription | null; locations: string[]; initialResults: Preview | null;
   batches: Batch[]; contact: { email: string; verified: boolean; pending: boolean };
-  running: boolean; mailReady: boolean; count: number;
+  running: boolean; hosted: boolean; mailReady: boolean; count: number;
 };
 
 const defaults: Settings = {
@@ -53,7 +53,7 @@ const mailStatus: Record<string, string> = {
   pending: "Email queued", cancelled: "Email cancelled",
 };
 
-export function AlertCenter({ current, locations, initialResults, batches, contact, running, mailReady, count }: Props) {
+export function AlertCenter({ current, locations, initialResults, batches, contact, running, hosted, mailReady, count }: Props) {
   const saved = current?.settings ?? defaults;
   const [edit, setEdit] = useState(false);
   const [draft, setDraft] = useState(saved);
@@ -202,20 +202,22 @@ export function AlertCenter({ current, locations, initialResults, batches, conta
         <div className="alert-column">
           <section className="panel delivery">
             <h2>Delivery</h2>
-            <p>Updates arrive in your FirstPing inbox. Employers are checked about every 10 minutes.</p>
+            <p>{hosted ? "Updates arrive in your FirstPing inbox. Boards refresh about every 10 minutes while you have the app open, and again when you next visit." :
+              "Updates arrive in your FirstPing inbox. Employers are checked about every 10 minutes."}</p>
             <fieldset disabled={disabled}>
               <label className="check"><input type="checkbox" checked={draft.instant} onChange={e => update({instant:e.target.checked})}/>
-                <span>Instant alerts<small>As soon as FirstPing finds a new match.</small></span>
+                <span>Instant alerts<small>{hosted ? "As soon as a refresh finds a new match while the app is open." : "As soon as FirstPing finds a new match."}</small></span>
               </label>
               <label className="check"><input type="checkbox" checked={draft.daily} onChange={e => update({daily:e.target.checked})}/>
                 <span>Daily digest<small>One summary on days with new matches.</small></span>
               </label>
-              {draft.daily && <div className="schedule">
-                <label>Local time<input type="time" value={draft.time} onChange={e => update({time:e.target.value})}/></label>
-                <label>Time zone<select value={draft.zone} onChange={e => update({zone:e.target.value})}>
-                  {[...new Set(["Asia/Kolkata","UTC",...Intl.supportedValuesOf("timeZone")])].map(zone => <option key={zone}>{zone}</option>)}
-                </select></label>
-              </div>}
+              {draft.daily && (hosted ? <small>Daily digests are delivered during an open session after your selected local time.</small> :
+                <div className="schedule">
+                  <label>Local time<input type="time" value={draft.time} onChange={e => update({time:e.target.value})}/></label>
+                  <label>Time zone<select value={draft.zone} onChange={e => update({zone:e.target.value})}>
+                    {[...new Set(["Asia/Kolkata","UTC",...Intl.supportedValuesOf("timeZone")])].map(zone => <option key={zone}>{zone}</option>)}
+                  </select></label>
+                </div>)}
               <div className="mail-box">
                 {!mailReady ? <><small><Mail size={16}/>Email delivery isn’t configured on this server.</small>
                   {contact.email && <button className="text-link" onClick={() => run({action:"disconnect"})}>Remove email</button>}</> : contact.verified ?
@@ -260,7 +262,7 @@ export function AlertCenter({ current, locations, initialResults, batches, conta
           <p>{saved.email && contact.verified ? "Inbox and " + contact.email : "FirstPing inbox"}</p>
           {saved.email && (!contact.verified || !mailReady) && <p className="danger">Email unavailable. Check your alert settings.</p>}
           {current.active && <BrowserAlerts/>}
-          {current.active && !running && <p className="danger">Automatic checks are offline. Start the job worker to resume updates.</p>}
+          {current.active && !running && !hosted && <p className="danger">Automatic checks are offline. Start the job worker to resume updates.</p>}
           <div className="alert-actions">
             {!confirm ? <>
               <button disabled={disabled} className="button" onClick={() => run({action:current.active ? "pause" : "resume"})}>

@@ -166,7 +166,7 @@ export async function inbox(db: Database, owner: string): Promise<Batch[]> {
   return Promise.all(rows.map(async row => ({ ...row, jobs: await batchJobs(db, owner, String(row.id)) } as Batch)));
 }
 
-export async function collect(db: Database, now = new Date().toISOString()) {
+export async function collect(db: Database, now = new Date().toISOString(), dailyRun = false) {
   await db.transaction(async db => {
     const latest = Number((await db.prepare("SELECT coalesce(max(id),0) AS n FROM jobs").get())!.n);
     const add = db.prepare("INSERT INTO matches VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING");
@@ -176,7 +176,7 @@ export async function collect(db: Database, now = new Date().toISOString()) {
       const owner = String(row.owner);
       const settings: Settings = JSON.parse(String(row.settings));
       const local = localTime(now, settings.zone);
-      const due = settings.daily && local.time >= settings.time && row.lastDigest !== local.date;
+      const due = settings.daily && (dailyRun || local.time >= settings.time) && row.lastDigest !== local.date;
       if (!due && row.cursor === latest) continue;
       const token = settings.email && (await emailStatus(db, owner)).verified ? await unsubscribeToken(db, owner) : null;
       async function issue(kind: "instant" | "daily") {
